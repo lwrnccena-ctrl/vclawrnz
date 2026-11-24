@@ -1125,7 +1125,7 @@ private fun CoverOverlay(vm: TableViewModel) {
                 Txt("You don't have enough chips to keep playing at this bet.", 28f)
                 Spacer(Modifier.height(6.dp))
                 Txt(
-                    if (s.coverRefill) "You go back to the ${fmt(DEFAULT_STAKE)} bet game with a fresh ${fmt(START_BALANCE)} chips."
+                    if (s.coverRefill) "You go back to the ${fmt(DEFAULT_STAKE)} bet game with a fresh ${fmt(REFILL_BALANCE)} chips."
                     else "You go back to the ${fmt(DEFAULT_STAKE)} bet game.",
                     28f, Cream,
                 )

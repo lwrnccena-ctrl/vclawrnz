@@ -26,21 +26,23 @@ const val START_CHIPS = 9800
 const val DEAL_MS = 2206
 const val DEAL_CARDS = 37   // 12 each + 1 extra for the dealer
 
-/** Your one balance for the whole game (both modes). It starts here and refills to this when you can't cover the ante. */
-const val START_BALANCE = 1000
+/** Your one balance for the whole game (both modes). A new player starts here. */
+const val START_BALANCE = 100000
+/** When you can't cover the ante at the 100 bet, your chips refill to this. */
+const val REFILL_BALANCE = 1000
 const val DEFAULT_STAKE = 100
 
 /**
  * The bet follows your balance automatically: every player puts the stake into the bet and into the Hitter's Pot each
  * round. Each pair is (balance needed, stake). Add rows here for higher tables.
  */
-val STAKE_TIERS = listOf(0 to 100, 5000 to 200, 10000 to 1000, 50000 to 5000, 100000 to 10000)
+val STAKE_TIERS = listOf(0 to 100, 5000 to 200, 10000 to 1000, 50000 to 5000, 100000 to 10000, 1000000 to 100000)
 fun stakeFor(balance: Int): Int = STAKE_TIERS.last { balance >= it.first }.second
 /** The balance you need to sit at a bet (STAKE_TIERS). */
 fun needFor(stake: Int): Int = STAKE_TIERS.firstOrNull { it.second == stake }?.first ?: Int.MAX_VALUE
 
-/** Opponents sit down with the balance that bet needs: 1,000 at the 100 bet, 5,000 at 200, 10,000 at 1,000, 50,000 at 5,000, 100,000 at 10,000 (STAKE_TIERS). */
-fun oppStartFor(stake: Int): Int = if (stake <= DEFAULT_STAKE) START_BALANCE else needFor(stake)
+/** Opponents sit down with the balance that bet needs: 1,000 at the 100 bet, 5,000 at 200, 10,000 at 1,000, 50,000 at 5,000, 100,000 at 10,000, 1,000,000 at 100,000 (STAKE_TIERS). */
+fun oppStartFor(stake: Int): Int = if (stake <= DEFAULT_STAKE) REFILL_BALANCE else needFor(stake)
 
 /** One meld a pending sapaw could go on, and the order the selected cards are added in. */
 class SapawOption(val p: Int, val i: Int, val order: List<Card>)
@@ -511,7 +513,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     /** The one balance shown on the main page and used in both modes; a balance too low to ante shows as the refill. */
     fun balance(): Int {
         val b = prefs.getInt("bank", START_BALANCE)
-        return if (b < stakeFor(b) * 2) START_BALANCE else b
+        return if (b < stakeFor(b) * 2) REFILL_BALANCE else b
     }
 
     /** The bet for the next round, from the balance. */
@@ -705,7 +707,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         state.reset()
         state.round++
         var refilled = false
-        if (state.chips < state.stake * 2) { state.chips = START_BALANCE; refilled = true }   // out of chips at the 100 game: refill 1,000
+        if (state.chips < state.stake * 2) { state.chips = REFILL_BALANCE; refilled = true }   // out of chips at the 100 game: refill 1,000
         val swapped = replaceBrokeOpponents()
         state.chips -= state.stake * 2
         for (p in 1..2) {
@@ -713,7 +715,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
             state.oppChips[p] -= state.stake * 2
         }
         val note = listOfNotNull(
-            if (refilled) "Out of chips: refilled ${START_BALANCE}" else null,
+            if (refilled) "Out of chips: refilled ${REFILL_BALANCE}" else null,
             swapped,
         ).joinToString(" · ")
         if (note.isNotEmpty()) flash(note)
