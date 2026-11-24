@@ -37,18 +37,24 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
-      - name: Build release APK
+      - name: Build release APKs
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease --no-daemon
 
-      - name: Upload APK
+      - name: Collect Release APKs
+        run: |
+          mkdir -p release-apks
+          cp app/build/outputs/apk/mobile/release/*.apk release-apks/
+          cp app/build/outputs/apk/tv/release/*.apk release-apks/
+
+      - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: Tongits-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          name: TongitsTV-apks
+          path: release-apks/*.apk
 
       - name: Publish GitHub release
         env:
@@ -60,8 +66,12 @@ jobs:
             echo "::error::Release $TAG already exists. Bump versionName in app/build.gradle.kts before building."
             exit 1
           fi
-          cp app/build/outputs/apk/release/app-release.apk "Tongits-$TAG.apk"
-          gh release create "$TAG" "Tongits-$TAG.apk" \
+
+          gh release create "$TAG" release-apks/*.apk \
             --target "$GITHUB_SHA" \
             --title "Tongits TV $TAG" \
-            --notes "Built from commit $GITHUB_SHA"
+            --notes "Built from commit $GITHUB_SHA
+
+          ### Downloads
+          - **Mobile (`mobile-*`)**: For Android phones & tablets (\`arm64-v8a\` for modern phones, \`armeabi-v7a\` for older 32-bit phones)
+          - **Android TV (`tv-*`)**: Lightweight build for Google TV / Android TV boxes & sticks (\`armeabi-v7a\` for most TV sticks, \`arm64-v8a\` for newer boxes)"
