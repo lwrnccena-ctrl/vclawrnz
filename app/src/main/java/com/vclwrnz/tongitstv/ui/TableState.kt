@@ -33,23 +33,28 @@ const val REFILL_BALANCE = 1000
 const val DEFAULT_STAKE = 100
 /** Bets from this one up are hard tables: the casino regulars only, and sharper AI (AiStyles.hard). */
 const val HARD_FROM = 10000
+/** The 1,000,000 bet and up: super hardcore tables (AiStyles.superHard). It needs a balance of 50,000,000. */
+const val SUPER_HARD_FROM = 1000000
+/** After this many rounds played (counted across launches) the on-screen hint texts disappear for good. */
+const val HINT_ROUNDS = 10
 /** Burned (no meld when the deck ran out): you pay the round winner this many times the stake. */
 const val BURN_RATIO = 5
 /** The characters who sit at hard tables. */
 val HARD_NAMES = listOf("Vic", "Dante", "Tonyo", "Lea")
 fun isHardBet(stake: Int): Boolean = stake >= HARD_FROM
+fun isSuperHard(stake: Int): Boolean = stake >= SUPER_HARD_FROM
 fun hardRoster(): List<Persona> = ROSTER.filter { it.name in HARD_NAMES }
 
 /**
  * The bet follows your balance automatically: every player puts the stake into the bet and into the Hitter's Pot each
  * round. Each pair is (balance needed, stake). Add rows here for higher tables.
  */
-val STAKE_TIERS = listOf(0 to 100, 5000 to 200, 10000 to 1000, 50000 to 5000, 100000 to 10000, 1000000 to 100000)
+val STAKE_TIERS = listOf(0 to 100, 5000 to 200, 10000 to 1000, 50000 to 5000, 100000 to 10000, 1000000 to 100000, 50000000 to 1000000)
 fun stakeFor(balance: Int): Int = STAKE_TIERS.last { balance >= it.first }.second
 /** The balance you need to sit at a bet (STAKE_TIERS). */
 fun needFor(stake: Int): Int = STAKE_TIERS.firstOrNull { it.second == stake }?.first ?: Int.MAX_VALUE
 
-/** Opponents sit down with the balance that bet needs: 1,000 at the 100 bet, 5,000 at 200, 10,000 at 1,000, 50,000 at 5,000, 100,000 at 10,000, 1,000,000 at 100,000 (STAKE_TIERS). */
+/** Opponents sit down with the balance that bet needs: 1,000 at the 100 bet, 5,000 at 200, 10,000 at 1,000, 50,000 at 5,000, 100,000 at 10,000, 1,000,000 at 100,000, 50,000,000 at 1,000,000 (STAKE_TIERS). */
 fun oppStartFor(stake: Int): Int = if (stake <= DEFAULT_STAKE) REFILL_BALANCE else needFor(stake)
 
 /** One meld a pending sapaw could go on, and the order the selected cards are added in. */
@@ -163,6 +168,9 @@ class TableState(val human: Int = 0) {
     val seatDelta = mutableStateListOf(0, 0, 0)          // chips each seat won/lost in the finished round
     var chips by mutableStateOf(START_BALANCE)             // your balance (kept between rounds and launches)
     var round by mutableStateOf(0)
+    var roundsPlayed by mutableStateOf(0)                 // rounds finished since the app was installed (saved between launches)
+    /** The helper texts on the table ("press 0 to view", "SORT · 1", "hold OK = fight", ...) show only for your first HINT_ROUNDS rounds. */
+    val hintsVisible: Boolean get() = roundsPlayed < HINT_ROUNDS
     var stake by mutableStateOf(DEFAULT_STAKE)          // set from your balance each round: every player puts this into the bet and the Hitter's Pot each round
     val bet: Int get() = stake * 3                      // the round winner takes it
     val aceValue: Int get() = stake / 10                // paid per ace kept, by each opponent (10 at a stake of 100)
@@ -500,8 +508,17 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("tongits", Context.MODE_PRIVATE)
     private val players = listOf(PlayerState("You", true), PlayerState("Opponent 1"), PlayerState("Opponent 2"))
     private var engine = TongitsEngine(players)
-    private var controller = GameController(engine, TongitsTableUi(state, ::settle, ::willPayout), viewModelScope, humanIndex = 0, styleOf = { seat -> if (isHardBet(state.stake)) AiStyles.hard(state.cast[seat].name) else AiStyles.of(state.cast[seat].name) })
+    private var controller = GameController(engine, TongitsTableUi(state, ::settle, ::willPayout), viewModelScope, humanIndex = 0, styleOf = { seat -> styleFor(state.cast[seat].name) })
     private var dealer = 0   // you start the first round
+
+    init { state.roundsPlayed = prefs.getInt("rounds_played", 0) }
+
+    /** Which playstyle a seat uses: normal, hard table, or the super hardcore 1,000,000 table. */
+    private fun styleFor(name: String): AiStyle = when {
+        isSuperHard(state.stake) -> AiStyles.superHard(name)
+        isHardBet(state.stake) -> AiStyles.hard(name)
+        else -> AiStyles.of(name)
+    }
 
     /** null = the main page (pick a mode); otherwise the mode being played. */
     var mode by mutableStateOf<GameMode?>(null)
@@ -540,7 +557,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         state.stake = if (state.chips >= needFor(chosenStake)) chosenStake else stakeFor(state.chips)
         mode = m
         engine = TongitsEngine(players, jokers = m.jokers)
-        controller = GameController(engine, TongitsTableUi(state, ::settle, ::willPayout), viewModelScope, humanIndex = 0, styleOf = { seat -> if (isHardBet(state.stake)) AiStyles.hard(state.cast[seat].name) else AiStyles.of(state.cast[seat].name) })
+        controller = GameController(engine, TongitsTableUi(state, ::settle, ::willPayout), viewModelScope, humanIndex = 0, styleOf = { seat -> styleFor(state.cast[seat].name) })
         state.deckSize = if (m.jokers) 54 else 52
         // The two opponents picked on the bet screen sit down.
         val picked = opponents.mapNotNull { n -> ROSTER.firstOrNull { it.name == n } }.distinct().take(2)
@@ -601,6 +618,8 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun settle(r: GameResult) {
         dealer = r.winner   // the winner deals next: first card, 13 cards, first to dump
+        state.roundsPlayed++
+        prefs.edit().putInt("rounds_played", state.roundsPlayed).apply()
         val payout = willPayout(r)
         val potBefore = state.pot
         if (isHit(r)) {
