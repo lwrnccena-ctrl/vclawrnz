@@ -43,6 +43,20 @@ import com.vclwrnz.tongitstv.game.Rank
 import com.vclwrnz.tongitstv.game.Suit
 import kotlinx.coroutines.delay
 
+/**
+ * On a screen wider than 16:9 the 1920x1080 design is letterboxed. This continues each band past both sides of the
+ * design in the same colour, so the page fills the whole screen. Nothing is stretched, and on 16:9 it sits off-screen.
+ * Each band is (y, height, colour).
+ */
+@Composable
+private fun WideSides(bands: List<Triple<Float, Float, Color>>) {
+    val side = 1400f
+    for ((y, h, c) in bands) {
+        Box(at(-side, y, side, h).background(c))
+        Box(at(1920f, y, side, h).background(c))
+    }
+}
+
 /** Main page: pick Classic or Joker Saga. D-pad left/right moves between the two, OK starts, Back exits the app. */
 @Composable
 fun MenuScreen(balance: Int, onPick: (GameMode) -> Unit) {
@@ -63,6 +77,12 @@ fun MenuScreen(balance: Int, onPick: (GameMode) -> Unit) {
             Box(at(0f, 150f, 1920f, 170f).background(Brush.radialGradient(listOf(Color(0xFFFF2F7E), Color(0xFFB0124F), Color(0xFF5A0820)))))
             Box(at(0f, 0f, 1920f, 150f).background(Color(0xFF14080D)))
             Box(at(0f, 1000f, 1920f, 80f).background(Color(0xFF12060A)))
+            WideSides(listOf(
+                Triple(0f, 1080f, Color(0xFF07140D)),     // felt: the gradient ends in this colour at its edges
+                Triple(150f, 170f, Color(0xFF5A0820)),    // crimson band
+                Triple(0f, 150f, Color(0xFF14080D)),      // top bar
+                Triple(1000f, 80f, Color(0xFF12060A)),    // bottom bar
+            ))
 
             Txt("LWRNZ CASINO", 36f, Gold, FontWeight.Black, spacing = 8f, center = true, modifier = at(0f, 20f, 1920f))
             Txt("TONGITS", 110f, Cream, FontWeight.Black, spacing = 14f, center = true, modifier = at(0f, 172f, 1920f))
@@ -191,6 +211,12 @@ fun BetScreen(
             Box(at(0f, 120f, 1920f, 180f).background(Brush.radialGradient(listOf(Color(0xFFFF2F7E), Color(0xFFB0124F), Color(0xFF5A0820)))))
             Box(at(0f, 0f, 1920f, 120f).background(Color(0xFF14080D)))
             Box(at(0f, 960f, 1920f, 120f).background(Color(0xFF12060A)))
+            WideSides(listOf(
+                Triple(0f, 1080f, Color(0xFF07140D)),
+                Triple(120f, 180f, Color(0xFF5A0820)),
+                Triple(0f, 120f, Color(0xFF14080D)),
+                Triple(960f, 120f, Color(0xFF12060A)),
+            ))
 
             Txt("LWRNZ CASINO", 40f, Gold, FontWeight.Black, spacing = 6f, center = true, modifier = at(0f, 36f, 1920f))
             Txt("YOUR BET", 70f, Cream, FontWeight.Black, spacing = 4f, center = true, modifier = at(0f, 128f, 1920f))
