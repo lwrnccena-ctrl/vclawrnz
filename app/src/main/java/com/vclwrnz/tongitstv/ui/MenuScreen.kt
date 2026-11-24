@@ -1,4 +1,4 @@
-package com.example.tongits.ui
+package com.vclwrnz.tongitstv.ui
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -35,12 +35,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.BackHandler
-import com.example.tongits.audio.SoundFx
-import com.example.tongits.audio.Speech
-import com.example.tongits.game.Card
-import com.example.tongits.game.GameMode
-import com.example.tongits.game.Rank
-import com.example.tongits.game.Suit
+import com.vclwrnz.tongitstv.audio.SoundFx
+import com.vclwrnz.tongitstv.audio.Speech
+import com.vclwrnz.tongitstv.game.Card
+import com.vclwrnz.tongitstv.game.GameMode
+import com.vclwrnz.tongitstv.game.Rank
+import com.vclwrnz.tongitstv.game.Suit
 import kotlinx.coroutines.delay
 
 /** Main page: pick Classic or Joker Saga. D-pad left/right moves between the two, OK starts, Back exits the app. */

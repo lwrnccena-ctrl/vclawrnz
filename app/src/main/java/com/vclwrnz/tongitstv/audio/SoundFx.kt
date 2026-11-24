@@ -1,4 +1,4 @@
-package com.example.tongits.audio
+package com.vclwrnz.tongitstv.audio
 
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -6,7 +6,7 @@ import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.media.SoundPool
 import android.content.Context
-import com.example.tongits.R
+import com.vclwrnz.tongitstv.R
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlin.math.PI
 import kotlin.math.exp

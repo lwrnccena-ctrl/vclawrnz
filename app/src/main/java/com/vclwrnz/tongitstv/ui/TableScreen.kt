@@ -1,4 +1,4 @@
-package com.example.tongits.ui
+package com.vclwrnz.tongitstv.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -57,8 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.tongits.audio.SoundFx
-import com.example.tongits.game.*
+import com.vclwrnz.tongitstv.audio.SoundFx
+import com.vclwrnz.tongitstv.game.*
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch

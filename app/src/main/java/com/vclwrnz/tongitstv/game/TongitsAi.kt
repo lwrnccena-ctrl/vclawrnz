@@ -1,4 +1,4 @@
-package com.example.tongits.game
+package com.vclwrnz.tongitstv.game
 
 import kotlin.math.abs
 import kotlin.random.Random

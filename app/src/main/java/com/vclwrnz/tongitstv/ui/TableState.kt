@@ -1,4 +1,4 @@
-package com.example.tongits.ui
+package com.vclwrnz.tongitstv.ui
 
 import android.app.Application
 import android.content.Context
@@ -14,9 +14,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.tongits.audio.SoundFx
-import com.example.tongits.audio.Speech
-import com.example.tongits.game.*
+import com.vclwrnz.tongitstv.audio.SoundFx
+import com.vclwrnz.tongitstv.audio.Speech
+import com.vclwrnz.tongitstv.game.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch

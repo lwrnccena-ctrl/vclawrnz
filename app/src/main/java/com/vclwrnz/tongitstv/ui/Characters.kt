@@ -1,4 +1,4 @@
-package com.example.tongits.ui
+package com.vclwrnz.tongitstv.ui
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas

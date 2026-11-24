@@ -1,4 +1,4 @@
-package com.example.tongits
+package com.vclwrnz.tongitstv
 
 import android.os.Bundle
 import android.os.Handler
@@ -11,12 +11,12 @@ import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import com.example.tongits.audio.SoundFx
-import com.example.tongits.audio.Speech
-import com.example.tongits.ui.BetScreen
-import com.example.tongits.ui.MenuScreen
-import com.example.tongits.ui.TableScreen
-import com.example.tongits.ui.TableViewModel
+import com.vclwrnz.tongitstv.audio.SoundFx
+import com.vclwrnz.tongitstv.audio.Speech
+import com.vclwrnz.tongitstv.ui.BetScreen
+import com.vclwrnz.tongitstv.ui.MenuScreen
+import com.vclwrnz.tongitstv.ui.TableScreen
+import com.vclwrnz.tongitstv.ui.TableViewModel
 
 class MainActivity : ComponentActivity() {
     private val vm: TableViewModel by viewModels()
