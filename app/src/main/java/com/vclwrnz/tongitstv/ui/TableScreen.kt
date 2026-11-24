@@ -420,14 +420,14 @@ internal fun PotPanel(s: TableState) {
     Box(at(1484f, 440f)) { ChipIcon(34.dp, ChipBlue) }
     Box(at(1508f, 450f)) { ChipIcon(34.dp, ChipBlack) }
     Box(at(1494f, 420f)) { ChipIcon(34.dp) }
-    Txt("HITTER’S POT", 26f, Cream, FontWeight.Black, serif = true, center = true, modifier = at(1560f, 396f, 260f))
-    // The pot number sits centred under HITTER'S POT, with its chip on the left.
-    Row(at(1560f, 440f, 260f, 52f), Arrangement.Center, Alignment.CenterVertically) {
+    Txt("HITTER’S POT", 26f, Cream, FontWeight.Black, serif = true, modifier = at(1600f, 390f, 240f))
+    // The first digit lines up with the H of HITTER'S POT; the chip sits just to its left.
+    Row(at(1560f, 440f, 300f, 52f), Arrangement.Start, Alignment.CenterVertically) {
         ChipIcon(30.dp)
         Spacer(Modifier.width(10.dp))
         Txt("${s.pot}", if (s.pot >= 10000000) 34f else 44f, Gold, FontWeight.Black)
     }
-    Txt("Hits: ${s.hits}", 18f, Color(0xFFCDB8E8), FontWeight.Medium, modifier = at(1680f, 430f))
+    Txt("Hits: ${s.hits}", 18f, Color(0xFFCDB8E8), FontWeight.Medium, modifier = at(1600f, 418f))
 
     val bar = RoundedCornerShape(10.dp)
     Row(
@@ -435,12 +435,12 @@ internal fun PotPanel(s: TableState) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Txt("BET", 24f, Gold, FontWeight.Black, serif = true)
-        // The bet number and its chip are centred in the bar, the chip on the left.
-        Row(Modifier.weight(1f), Arrangement.Center, Alignment.CenterVertically) {
-            ChipIcon(28.dp)
-            Spacer(Modifier.width(10.dp))
-            Txt("${s.bet}", 38f, Cream, FontWeight.Black)
-        }
+    }
+    // The bet's first digit lines up with the pot's, the chip just to its left.
+    Row(at(1560f, 515f, 300f, 56f), Arrangement.Start, Alignment.CenterVertically) {
+        ChipIcon(28.dp)
+        Spacer(Modifier.width(12.dp))
+        Txt("${s.bet}", 38f, Cream, FontWeight.Black)
     }
 }
 
@@ -544,6 +544,8 @@ private fun Avatar(s: TableState, p: Int, x: Float, left: Boolean, glow: Float) 
     Box(at(x - 5f, 67f, 120f, 120f).slab(0.dp, Color(0xFF14233F), 7.dp).border(5.dp, Color(0xFF2D5BD6)))
     Box(at(x, 72f, 110f, 110f).border((3 + 3 * glow).dp, Gold)) { Portrait(c, Modifier.fillMaxSize()) }
     Txt(c.name, 30f, Gold, center = true, modifier = at(x - 15f, 190f, 140f))
+    // What this opponent did in the current fight, under their name.
+    s.stance[p]?.let { Txt(it, 22f, if (it == "FOLD") Color(0xFF9AA3B5) else Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(x - 15f, 224f, 140f)) }
     if (left) {
         Row(at(232f, 66f, 300f, 44f), verticalAlignment = Alignment.CenterVertically) {
             ChipIcon(30.dp); Spacer(Modifier.width(10.dp)); Txt(fmt(s.oppChips[p]), 32f, Gold)
@@ -613,7 +615,13 @@ private fun Hud(vm: TableViewModel, onQuit: () -> Unit) {
 
     // Bottom bar: you, your chips, and the number-key buttons (keys unchanged).
     Box(at(90f, 982f, 94f, 94f).slab(0.dp, Color(0xFF8A6418), 5.dp).border(4.dp, Gold)) { Portrait(s.cast[s.human], Modifier.fillMaxSize()) }
-    Row(at(262f, 1004f, 540f, 70f), verticalAlignment = Alignment.CenterVertically) {
+    // Your chip balance in a pill like the DRAW button, right beside your portrait (only you, not the opponents).
+    val balShape = RoundedCornerShape(30.dp)
+    Row(
+        at(200f, 1004f, 300f, 70f).slab(30.dp, Color(0xFF160B2A), 6.dp).clip(balShape).frosted(balShape, Color(0xB32B1744)).raised(balShape)
+            .border(2.dp, Gold, balShape).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         ChipIcon(38.dp)
         Spacer(Modifier.width(12.dp))
         Txt(fmt(s.chips), 42f, Gold, FontWeight.Black)
@@ -655,7 +663,6 @@ private fun StockPile(count: Int, enabled: Boolean, dealing: Boolean, onClick: (
     Box(at(814f, 366f, 304f, 174f).background(Color(0xFF3A0810), RoundedCornerShape(6.dp)).border(3.dp, Color(0x66000000), RoundedCornerShape(6.dp)))
     Box(
         at(STOCK_POS.x, STOCK_POS.y, STOCK_W, STOCK_W * 1.4f).zIndex(1f)
-            .border(if (focused) 5.dp else 0.dp, Color.White, RoundedCornerShape(9.dp))
             .focusProperties { canFocus = false }   // D-pad stays on the cards; DRAW is key 2 (or touch)
             .onFocusChanged { focused = it.isFocused }
             .clickable(enabled = enabled) { SoundFx.click(); onClick() },
@@ -666,7 +673,7 @@ private fun StockPile(count: Int, enabled: Boolean, dealing: Boolean, onClick: (
             for (i in edges downTo 1) {
                 Box(Modifier.offset(0.dp, (i * 3).dp).fillMaxSize().clip(RoundedCornerShape((STOCK_W * .09f).dp)).background(if (i % 2 == 0) Color(0xFF5A100C) else Color(0xFFCFC6AE)))
             }
-            CardBack(STOCK_W, rim = !dealing)   // no white outline on the deck while cards are dealt out of it
+            CardBack(STOCK_W)
         }
         Box(
             Modifier.align(Alignment.Center).size(54.dp)
@@ -841,7 +848,7 @@ private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         if (ry <= 90f) CardFace(sp.card, w.value, slot.tint, selected || focused, chow, slot.gray, standsAs, slot.pink)
-        else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(w.value, rim = !sp.deal) }
+        else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(w.value, rim = false) }   // no outline on a face-down card: a shrinking one would leave a thin rectangle over the deck
     }
 }
 

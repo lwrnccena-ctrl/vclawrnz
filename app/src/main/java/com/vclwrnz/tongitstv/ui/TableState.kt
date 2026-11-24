@@ -144,6 +144,7 @@ class TableState(val human: Int = 0) {
     var banner by mutableStateOf<String?>(null)
     var challenge by mutableStateOf<CompletableDeferred<Boolean>?>(null)
     var challengeCaller by mutableStateOf(0)
+    val stance = mutableStateMapOf<Int, String>()   // what each opponent did in the current fight: FIGHT or FOLD
     var coverStake by mutableStateOf(0)                 // > 0: a dialog says you can't cover this bet anymore and sends you back to the 100 game
     var coverRefill by mutableStateOf(false)            // that dialog also refills your chips (you couldn't even cover the 100 game)
     var result by mutableStateOf<GameResult?>(null)
@@ -195,7 +196,7 @@ class TableState(val human: Int = 0) {
         for (i in 0..2) { aceCount[i] = 0; aceNet[i] = 0; kingCount[i] = 0; kingNet[i] = 0; quadCount[i] = 0; quadNet[i] = 0; fightNet[i] = 0 }
         chat.clear(); sprites.clear(); melds.forEach { it.clear() }; dumped.clear(); selected.clear(); fresh.clear()
         stockCount = deckSize; countingCards = false; turn = 0; phase = Phase.DRAW; revealed = false; banner = null
-        challenge = null; result = null; showDumped = false; seq = 0; justDealt = true; dealingNow = true; delta = 0; potCarried = false; hitWinner = -1; chipFlights.clear(); fx.clear(); sapawChoice = null; viewing = false; showDeck = false
+        challenge = null; result = null; showDumped = false; seq = 0; justDealt = true; dealingNow = true; delta = 0; potCarried = false; hitWinner = -1; chipFlights.clear(); fx.clear(); sapawChoice = null; viewing = false; showDeck = false; stance.clear()
     }
 
     /** On-screen rectangle of one exposed meld (same layout as [slots]). */
@@ -435,6 +436,8 @@ class TongitsTableUi(
 
     override suspend fun onFightCalled(player: Int, challengers: List<Int>) {
         val who = if (challengers.isEmpty()) "everyone folded" else challengers.joinToString { s.names[it] } + " challenge"
+        s.stance.clear()
+        for (p in 0..2) if (p != s.human) s.stance[p] = if (p == player || p in challengers) "FIGHT" else "FOLD"
         s.banner = "${s.names[player]} calls FIGHT: $who"
         // Your own fight clip plays the moment you press FIGHT, the opponent's with the fight dialog, your fold when you tap FOLD.
         // If an opponent called but you were never asked (nothing to challenge with), there is no dialog: play their clip here.

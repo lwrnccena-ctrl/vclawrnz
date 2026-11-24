@@ -328,20 +328,8 @@ fun BetScreen(
     var notice by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(notice) { if (notice != null) { delay(1800); notice = null } }
     fun say(msg: String) { notice = msg }
-    fun toggle(name: String) {
-        when {
-            name in opponents -> opponents.remove(name)
-            isHardBet(chosen) && name !in HARD_NAMES -> say("Only the casino regulars sit at the ${betMoney(chosen)} bet")
-            opponents.size < 2 -> opponents.add(name)
-            else -> say("Only 2 opponents can sit down")
-        }
-    }
     val firstTile = remember { FocusRequester() }
     val playButton = remember { FocusRequester() }
-    // As soon as two opponents are chosen, move the focus to PLAY.
-    LaunchedEffect(opponents.size) {
-        if (opponents.size == 2) repeat(10) { try { playButton.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) } }
-    }
     LaunchedEffect(Unit) {
         repeat(10) { try { firstTile.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) } }
     }
@@ -370,7 +358,7 @@ fun BetScreen(
             STAKE_TIERS.forEachIndexed { i, (need, amount) ->
                 BetCard(
                     x = 20f + i * 268f, amount = amount, need = need, locked = balance < need, selected = amount == chosen,
-                    hard = isHardBet(amount), superHard = isSuperHard(amount),
+                    hard = isHardBet(amount), superHard = isSuperHard(amount), focusRequester = if (i == 0) firstTile else null,
                 ) {
                     if (balance >= need) {
                         chosen = amount
@@ -379,21 +367,9 @@ fun BetScreen(
                 }
             }
 
-            Txt("CHOOSE YOUR OPPONENTS", 48f, Cream, FontWeight.Black, spacing = 2f, center = true, modifier = at(0f, 626f, 1920f))
-            Txt(
-                notice ?: "Pick 2 opponents  ·  ${opponents.size} chosen", 28f,
-                if (notice != null) Color(0xFFE57373) else Gold, FontWeight.Bold, center = true, modifier = at(0f, 690f, 1920f),
-            )
-            ROSTER.forEachIndexed { i, p ->
-                PickTile(x = 60f + i * 140f, name = p.name, persona = p, selected = p.name in opponents, focusRequester = if (i == 0) firstTile else null) { toggle(p.name) }
-            }
-            PickTile(x = 60f + ROSTER.size * 140f, name = "RANDOM", persona = null, selected = false) {
-                opponents.clear(); opponents.addAll(randomPair(lastCast, if (isHardBet(chosen)) HARD_NAMES else ROSTER.map { it.name }))
-            }
-
             Txt("D-pad: choose  ·  OK: select  ·  Back: main page", 24f, Cream, FontWeight.Medium, modifier = at(60f, 1018f))
             PlayButton(playButton) {
-                if (opponents.size == 2) onPick(opponents.toList(), chosen) else say("Pick 2 opponents first")
+                onPick(emptyList(), chosen)
             }
         }
     }
@@ -412,27 +388,98 @@ private const val BET_CARD_W = 252f
 
 /** One bet. Every bet is shown; the ones your balance can't reach are dimmed and say what balance they need. */
 @Composable
-private fun BetCard(x: Float, amount: Int, need: Int, locked: Boolean, selected: Boolean, hard: Boolean, superHard: Boolean, onPick: () -> Unit) {
+private fun BetCard(x: Float, amount: Int, need: Int, locked: Boolean, selected: Boolean, hard: Boolean, superHard: Boolean, focusRequester: FocusRequester? = null, onPick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(22.dp)
+    val spot = SPOTS[amount] ?: Spot("", "")
     Box(
-        at(x, 316f, BET_CARD_W, 270f)
+        at(x, 316f, BET_CARD_W, 440f)
             .graphicsLayer { alpha = if (locked) 0.45f else 1f }
             .clip(shape).background(if (selected) BetPickFill else Color(0xFF1A0710))
             .border(if (focused) 6.dp else if (selected) 5.dp else 3.dp, if (focused) Color.White else Gold, shape)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable { SoundFx.click(); onPick() },
     ) {
-        Txt(betMoney(amount), if (amount >= 1000000) 40f else if (amount >= 100000) 46f else 58f, Gold, FontWeight.Black, center = true, modifier = at(0f, if (amount >= 100000) 38f else 30f, BET_CARD_W))
-        Txt("each player, each round", 18f, Cream, FontWeight.Medium, center = true, modifier = at(0f, 120f, BET_CARD_W))
-        Txt("Winner takes ${betMoney(amount * 3)}", if (amount >= 100000) 19f else 22f, Cream, FontWeight.Bold, center = true, modifier = at(0f, 158f, BET_CARD_W))
+        Txt(spot.country, 22f, Gold, FontWeight.Black, center = true, modifier = at(0f, 40f, BET_CARD_W))
+        Canvas(at(16f, 72f, BET_CARD_W - 32f, 140f)) { drawSpot(amount) }
+        Txt(spot.place, 18f, Cream, FontWeight.Medium, center = true, modifier = at(0f, 218f, BET_CARD_W))
+        Txt(betMoney(amount), if (amount >= 1000000) 40f else if (amount >= 100000) 46f else 58f, Gold, FontWeight.Black, center = true, modifier = at(0f, 248f, BET_CARD_W))
+        Txt("each player, each round", 18f, Cream, FontWeight.Medium, center = true, modifier = at(0f, 326f, BET_CARD_W))
+        Txt("Winner takes ${betMoney(amount * 3)}", if (amount >= 100000) 19f else 22f, Cream, FontWeight.Bold, center = true, modifier = at(0f, 352f, BET_CARD_W))
         if (locked) {
-            Txt("LOCKED", 20f, Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(0f, 196f, BET_CARD_W))
-            Txt("needs ${betMoney(need)}", 20f, Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(0f, 224f, BET_CARD_W))
-        } else if (selected) Txt("SELECTED", 22f, Gold, FontWeight.Black, center = true, modifier = at(0f, 208f, BET_CARD_W))
+            Txt("LOCKED", 20f, Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(0f, 386f, BET_CARD_W))
+            Txt("needs ${betMoney(need)}", 20f, Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(0f, 412f, BET_CARD_W))
+        } else if (selected) Txt("SELECTED", 22f, Gold, FontWeight.Black, center = true, modifier = at(0f, 386f, BET_CARD_W))
         if (superHard) Txt("SUPER HARDCORE", 16f, Color(0xFFFF4F6E), FontWeight.Black, modifier = at(14f, 14f, 190f))
         else if (hard) Txt("HARD", 20f, Color(0xFFE57373), FontWeight.Black, modifier = at(14f, 12f, 120f))
         if (selected && !locked) CheckBadge(at(BET_CARD_W - 44f, 10f, 34f, 34f))
+    }
+}
+
+/** The place each bet is played at. */
+private data class Spot(val country: String, val place: String)
+
+private val SPOTS = mapOf(
+    100 to Spot("LAS VEGAS", "The Strip"),
+    200 to Spot("JAPAN", "Mount Fuji"),
+    1000 to Spot("SINGAPORE", "Marina Bay Sands"),
+    5000 to Spot("PARIS", "Eiffel Tower"),
+    10000 to Spot("DUBAI", "Burj Khalifa"),
+    100000 to Spot("ITALY", "Colosseum"),
+    1000000 to Spot("PHILIPPINES", "Chocolate Hills"),
+)
+
+/** A small postcard of each bet's place, drawn in code with plain shapes. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSpot(amount: Int) {
+    val w = size.width
+    val h = size.height
+    val r = androidx.compose.ui.geometry.CornerRadius(14f)
+    fun path(vararg pts: Pair<Float, Float>): androidx.compose.ui.graphics.Path =
+        androidx.compose.ui.graphics.Path().apply {
+            moveTo(pts[0].first * w, pts[0].second * h)
+            for (i in 1 until pts.size) lineTo(pts[i].first * w, pts[i].second * h)
+            close()
+        }
+    when (amount) {
+        100 -> {   // Las Vegas: a neon marquee on a night sky
+            drawRoundRect(Color(0xFF0B1B3A), Offset.Zero, size, r)
+            drawRoundRect(Color(0xFFFF2F7E), Offset(w * .14f, h * .2f), Size(w * .72f, h * .44f), androidx.compose.ui.geometry.CornerRadius(12f), style = Stroke(6f))
+            for (i in 0..6) drawCircle(Color(0xFFFFD84D), 5f, Offset(w * (.2f + i * .1f), h * .14f))
+            drawRect(Color(0xFF2A2F4A), Offset(0f, h * .8f), Size(w, h * .2f))
+        }
+        200 -> {   // Japan: Mount Fuji under a red sun
+            drawRoundRect(Color(0xFFFCE7EC), Offset.Zero, size, r)
+            drawCircle(Color(0xFFD9342B), h * .17f, Offset(w * .72f, h * .32f))
+            drawPath(path(.08f to .9f, .5f to .24f, .92f to .9f), Color(0xFF4B6584))
+            drawPath(path(.38f to .4f, .5f to .24f, .62f to .4f), Color.White)
+        }
+        1000 -> {  // Singapore: Marina Bay Sands, three towers and the sky deck
+            drawRoundRect(Color(0xFF1B2A4E), Offset.Zero, size, r)
+            for (i in 0..2) drawRect(Color(0xFF8FA3BF), Offset(w * (.14f + i * .26f), h * .36f), Size(w * .18f, h * .48f))
+            drawRoundRect(Color(0xFFC9D6E8), Offset(w * .1f, h * .26f), Size(w * .8f, h * .1f), androidx.compose.ui.geometry.CornerRadius(8f))
+            drawRect(Color(0xFF1E4E79), Offset(0f, h * .84f), Size(w, h * .16f))
+        }
+        5000 -> {  // Paris: the Eiffel Tower at dusk
+            drawRoundRect(Color(0xFF2A3C66), Offset.Zero, size, r)
+            drawPath(path(.5f to .06f, .6f to .3f, .72f to .92f, .28f to .92f, .4f to .3f), Color(0xFFC9A227))
+            drawRect(Color(0xFF2A3C66), Offset(w * .36f, h * .56f), Size(w * .28f, h * .04f))
+        }
+        10000 -> { // Dubai: Burj Khalifa in the desert
+            drawRoundRect(Color(0xFFE8B86A), Offset.Zero, size, r)
+            drawPath(path(.44f to .95f, .47f to .22f, .5f to .04f, .53f to .22f, .56f to .95f), Color(0xFFA9C4D9))
+            drawRect(Color(0xFFC08A3E), Offset(0f, h * .9f), Size(w, h * .1f))
+        }
+        100000 -> { // Italy: the Colosseum arches
+            drawRoundRect(Color(0xFFF2C078), Offset.Zero, size, r)
+            drawRoundRect(Color(0xFFC8A27A), Offset(w * .08f, h * .26f), Size(w * .84f, h * .66f), androidx.compose.ui.geometry.CornerRadius(10f))
+            for (i in 0..4) drawRoundRect(Color(0xFF4A2C1A), Offset(w * (.14f + i * .16f), h * .46f), Size(w * .1f, h * .3f), androidx.compose.ui.geometry.CornerRadius(w * .05f))
+        }
+        else -> {  // Philippines: the Chocolate Hills
+            drawRoundRect(Color(0xFF8ED1F5), Offset.Zero, size, r)
+            for ((cx, rad) in listOf(.24f to .24f, .5f to .3f, .76f to .22f)) drawCircle(Color(0xFF4E9A3A), h * rad, Offset(w * cx, h * .92f))
+            drawRect(Color(0xFF3F8130), Offset(0f, h * .9f), Size(w, h * .1f))
+        }
     }
 }
 
