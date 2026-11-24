@@ -69,10 +69,11 @@ class ChipBurst(val id: Int, val from: Offset, val to: Offset, val count: Int, v
     val totalMs: Long get() = startDelay + (count - 1) * 55L + 650L
 }
 
-val HIT_POS = Offset(1595f, 445f)   // Hitter's Pot box
-val BET_POS = Offset(1595f, 543f)   // Bet box
-/** Where each seat's chips come from / go to: you = balance text, 1 = left opponent's portrait, 2 = right opponent's portrait. */
-fun seatChipPos(p: Int) = when (p) { 0 -> Offset(330f, 1040f); 1 -> Offset(155f, 127f); else -> Offset(1765f, 127f) }
+/** The chip icon beside the Hitter's Pot number and the one beside the Bet number: chips land on them and leave from them. */
+val HIT_POS = Offset(1580f, 466f)
+val BET_POS = Offset(1611f, 543f)
+/** The chip icon beside each seat's balance: you = bottom bar, 1 = left opponent, 2 = right opponent. Chips leave from it when betting and land on the winner's. */
+fun seatChipPos(p: Int) = when (p) { 0 -> Offset(281f, 1039f); 1 -> Offset(247f, 88f); else -> Offset(1495f, 88f) }
 
 enum class SortMode { BEST, SUITS, RANKS }
 
@@ -471,8 +472,7 @@ class TongitsTableUi(
         if (result.kind == ResultKind.STOCK_EMPTY) {   // the deck ran out: "Counting Cards" for 2 seconds before the hands are shown
             s.countingCards = true
             delay(2600)
-            s.countingCards = false
-            delay(450)   // let the overlay fade out before the hands are revealed
+            s.countingCards = false   // no pause: the hands flip open right away while the overlay fades out
         }
         s.sprites.values.filter { it.zone is Zone.InHand }.forEach { s.sprites[it.card] = it.copy(faceUp = true, deal = false) }
         s.revealed = true
