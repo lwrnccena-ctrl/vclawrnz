@@ -369,8 +369,8 @@ fun BetScreen(
 
             STAKE_TIERS.forEachIndexed { i, (need, amount) ->
                 BetCard(
-                    x = 20f + i * 316f, amount = amount, need = need, locked = balance < need, selected = amount == chosen,
-                    hard = isHardBet(amount),
+                    x = 20f + i * 268f, amount = amount, need = need, locked = balance < need, selected = amount == chosen,
+                    hard = isHardBet(amount), superHard = isSuperHard(amount),
                 ) {
                     if (balance >= need) {
                         chosen = amount
@@ -407,12 +407,12 @@ private fun randomPair(exclude: List<String>, from: List<String>): List<String> 
 
 private val BetPickFill = Color(0xFF3A2A0E)
 
-/** Width of one bet card (six fit across the 1920 screen). */
-private const val BET_CARD_W = 300f
+/** Width of one bet card (seven fit across the 1920 screen). */
+private const val BET_CARD_W = 252f
 
 /** One bet. Every bet is shown; the ones your balance can't reach are dimmed and say what balance they need. */
 @Composable
-private fun BetCard(x: Float, amount: Int, need: Int, locked: Boolean, selected: Boolean, hard: Boolean, onPick: () -> Unit) {
+private fun BetCard(x: Float, amount: Int, need: Int, locked: Boolean, selected: Boolean, hard: Boolean, superHard: Boolean, onPick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(22.dp)
     Box(
@@ -423,12 +423,15 @@ private fun BetCard(x: Float, amount: Int, need: Int, locked: Boolean, selected:
             .onFocusChanged { focused = it.isFocused }
             .clickable { SoundFx.click(); onPick() },
     ) {
-        Txt(betMoney(amount), 58f, Gold, FontWeight.Black, center = true, modifier = at(0f, 30f, BET_CARD_W))
-        Txt("each player, each round", 20f, Cream, FontWeight.Medium, center = true, modifier = at(0f, 120f, BET_CARD_W))
-        Txt("Winner takes ${betMoney(amount * 3)}", 22f, Cream, FontWeight.Bold, center = true, modifier = at(0f, 158f, BET_CARD_W))
-        if (locked) Txt("LOCKED · needs ${betMoney(need)}", 20f, Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(0f, 208f, BET_CARD_W))
-        else if (selected) Txt("SELECTED", 22f, Gold, FontWeight.Black, center = true, modifier = at(0f, 208f, BET_CARD_W))
-        if (hard) Txt("HARD", 20f, Color(0xFFE57373), FontWeight.Black, modifier = at(14f, 12f, 120f))
+        Txt(betMoney(amount), if (amount >= 1000000) 40f else if (amount >= 100000) 46f else 58f, Gold, FontWeight.Black, center = true, modifier = at(0f, if (amount >= 100000) 38f else 30f, BET_CARD_W))
+        Txt("each player, each round", 18f, Cream, FontWeight.Medium, center = true, modifier = at(0f, 120f, BET_CARD_W))
+        Txt("Winner takes ${betMoney(amount * 3)}", if (amount >= 100000) 19f else 22f, Cream, FontWeight.Bold, center = true, modifier = at(0f, 158f, BET_CARD_W))
+        if (locked) {
+            Txt("LOCKED", 20f, Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(0f, 196f, BET_CARD_W))
+            Txt("needs ${betMoney(need)}", 20f, Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(0f, 224f, BET_CARD_W))
+        } else if (selected) Txt("SELECTED", 22f, Gold, FontWeight.Black, center = true, modifier = at(0f, 208f, BET_CARD_W))
+        if (superHard) Txt("SUPER HARDCORE", 16f, Color(0xFFFF4F6E), FontWeight.Black, modifier = at(14f, 14f, 190f))
+        else if (hard) Txt("HARD", 20f, Color(0xFFE57373), FontWeight.Black, modifier = at(14f, 12f, 120f))
         if (selected && !locked) CheckBadge(at(BET_CARD_W - 44f, 10f, 34f, 34f))
     }
 }
