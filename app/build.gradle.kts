@@ -26,8 +26,9 @@ android {
         create("tv") {
             dimension = "device"
             buildConfigField("boolean", "IS_TV", "true")
-            // Exclude ultra-dense phone-only assets (xxxhdpi) on TV to save APK & RAM size
-            resourceConfigurations += listOf("en", "xhdpi", "tvdpi", "hdpi")
+            // Language filter only. Density filters removed because they
+            // stripped anydpi/nodpi resources and broke processTvReleaseResources.
+            resourceConfigurations += listOf("en")
         }
     }
 
@@ -47,7 +48,7 @@ android {
         variant.outputs
             .map { it as com.android.build.gradle.internal.api.BaseVariantOutputImpl }
             .forEach { output ->
-                val abi = output.getFilter(com.android.build.OutputFile.ABI) ?: "universal"
+                val abi = output.getFilter("ABI") ?: "universal"
                 output.outputFileName = "TongitsTV-v${variant.versionName}-${variant.flavorName}-${abi}.apk"
             }
     }
