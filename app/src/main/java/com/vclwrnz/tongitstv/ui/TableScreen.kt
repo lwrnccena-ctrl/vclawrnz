@@ -265,6 +265,25 @@ private fun StitchEdge() {
 @Composable
 private fun Backdrop(s: TableState, mode: GameMode?) {
     val edge = Color(0xFF4A1A28)
+    // On a screen wider than 16:9 the design is letterboxed. These panels continue each band past both sides of the
+    // 1920-wide design, so the bars take the same colours: nothing is stretched or cropped, and on 16:9 they sit off-screen.
+    // Popups hide them, so the bars go black behind a popup, as before.
+    val overlay = s.result != null || s.challenge != null || s.coverStake > 0 || s.showDumped || s.sapawChoice != null || s.viewing || s.showDeck || s.countingCards
+    val side = 1400f
+    @Composable
+    fun sides(y: Float, h: Float, brush: Brush, a: Float = 1f) {
+        val shown = if (overlay) 0f else a
+        Panel(-side, y, side, h, brush, a = shown)
+        Panel(1920f, y, side, h, brush, a = shown)
+    }
+    sides(0f, 230f, SolidColor(Color(0xFF14080D)))
+    sides(230f, 360f, Brush.verticalGradient(
+        0f to Color(0xFF2A0508), 0.30f to Color(0xFF6E0B15), 0.59f to Color(0xFFD2171F), 0.88f to Color(0xFF6E0B15), 1f to Color(0xFF2A0508),
+    ))
+    sides(590f, 385f, SolidColor(Color(0xFF07140D)))   // the felt's gradient ends in this colour at its edges
+    sides(975f, 105f, SolidColor(Color(0xFF12060A)))
+    sides(226f, 4f, SolidColor(edge))
+    sides(588f, 4f, SolidColor(edge))
     // Full-width bands: opponents' bar, a dim lane for melds, the crimson spotlight, a dim lane, the green table, your bar.
     Panel(0f, 0f, 1920f, 230f, SolidColor(Color(0xFF14080D)))
     // The whole middle area (meld lanes + deck lane) is one vertical gradient: dark red -> bright red -> dark red.
@@ -291,6 +310,7 @@ private fun Backdrop(s: TableState, mode: GameMode?) {
     val yellow = SolidColor(Color(0x44FFD84D))
     Panel(0f, 0f, 960f, 226f, blue, a = g1)
     Panel(960f, 0f, 960f, 226f, blue, a = g2)
+    sides(590f, 385f, yellow, gh)
     Panel(0f, 590f, 1920f, 385f, yellow, a = gh)
     Box(at(4f, 4f, 952f, 218f).alpha(g1).border(8.dp, Color(0xFF3B82F6)))
     Box(at(964f, 4f, 952f, 218f).alpha(g2).border(8.dp, Color(0xFF3B82F6)))
