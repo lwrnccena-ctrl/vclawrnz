@@ -31,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.draw.shadow
@@ -51,11 +53,17 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -175,20 +183,35 @@ fun TableScreen(vm: TableViewModel = viewModel(), onQuit: () -> Unit = {}) {
 private fun fmt(n: Int): String = String.format(java.util.Locale.US, "%,d", n)
 
 /**
- * Places an element at (x, y) in the 1920x1080 design space with an exact size.
+ * Places an element at (x, y) in the 1920x1080 design space with an exact size, in ONE layout node.
  *
- * The size is allowed to EXCEED the parent's constraints (wrapContent*(unbounded = true) hands the child unbounded
- * space and anchors it top-start). Without that, a plain width()/size() is clamped to the 1920dp design box, so the
- * full-width bands that run past both sides of the design (4720dp wide, starting at -1400) were cut off at 1920dp.
+ * The size is measured as fixed constraints, so it is NOT clamped to the parent's maximum. A plain width()/size() is
+ * clamped to the 1920dp design box, which cut the full-width bands (4720dp wide, starting at -1400) off at 1920dp.
+ * The element is an equatable ModifierNodeElement, so an unchanged at() causes no re-measure on recomposition.
+ * With only a width, the height stays whatever the parent allows; with neither, it only offsets.
  */
-internal fun at(x: Float, y: Float, w: Float? = null, h: Float? = null): Modifier {
-    val m = Modifier.offset(x.dp, y.dp)
-    return when {
-        w != null && h != null ->
-            m.wrapContentSize(Alignment.TopStart, unbounded = true).size(w.dp, h.dp)
-        w != null ->
-            m.wrapContentWidth(Alignment.Start, unbounded = true).width(w.dp)
-        else -> m
+internal fun at(x: Float, y: Float, w: Float? = null, h: Float? = null): Modifier = AtElement(x, y, w, h)
+
+private data class AtElement(val x: Float, val y: Float, val w: Float?, val h: Float?) : ModifierNodeElement<AtNode>() {
+    override fun create() = AtNode(x, y, w, h)
+    override fun update(node: AtNode) { node.x = x; node.y = y; node.w = w; node.h = h }
+}
+
+private class AtNode(var x: Float, var y: Float, var w: Float?, var h: Float?) : Modifier.Node(), LayoutModifierNode {
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val cw = w?.dp?.roundToPx()
+        val ch = h?.dp?.roundToPx()
+        val placeable = measurable.measure(
+            Constraints(
+                minWidth = cw ?: constraints.minWidth, maxWidth = cw ?: constraints.maxWidth,
+                minHeight = ch ?: constraints.minHeight, maxHeight = ch ?: constraints.maxHeight,
+            )
+        )
+        val px = x.dp.roundToPx()
+        val py = y.dp.roundToPx()
+        return layout(constraints.constrainWidth(placeable.width), constraints.constrainHeight(placeable.height)) {
+            placeable.placeRelative(px, py)
+        }
     }
 }
 
@@ -208,14 +231,6 @@ internal fun Txt(
 }
 
 @Composable
-private fun Panel(x: Float, y: Float, w: Float, h: Float, brush: Brush, border: Color? = null, a: Float = 1f) {
-    Box(
-        at(x, y, w, h).alpha(a).background(brush)
-            .then(if (border != null) Modifier.border(2.dp, border) else Modifier)
-    )
-}
-
-@Composable
 private fun TvButton(
     label: String, modifier: Modifier, enabled: Boolean = true, active: Boolean = false,
     fontSp: Float = 24f, focusable: Boolean = true, bg: Color? = null, rim: Color? = null, onClick: () -> Unit,
@@ -223,7 +238,8 @@ private fun TvButton(
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
     Box(
-        modifier.alpha(if (enabled) 1f else 0.4f).slab(14.dp, if (active) Color(0xFF8A6418) else Color(0xFF111111), 6.dp).clip(shape)
+        modifier.then(if (enabled) Modifier else Modifier.alpha(0.4f))   // no alpha layer at all while enabled
+            .slab(14.dp, if (active) Color(0xFF8A6418) else Color(0xFF111111), 6.dp).clip(shape)
             .background(if (active) Gold else (bg ?: Color(0xFF2A2A2A))).raised(shape)
             .border(if (focused) 5.dp else 3.dp, if (focused) Color.White else (rim ?: Color(0xFF7A6A3A)), shape)
             .then(if (focusable) Modifier else Modifier.focusProperties { canFocus = false })
@@ -258,10 +274,27 @@ internal fun Modifier.raised(shape: androidx.compose.ui.graphics.Shape): Modifie
     this.background(Brush.verticalGradient(listOf(Color(0x38FFFFFF), Color(0x00FFFFFF), Color(0x40000000))), shape)
         .border(1.5.dp, Brush.verticalGradient(listOf(Color(0x99FFFFFF), Color(0x11FFFFFF), Color(0x66000000))), shape)
 
+/**
+ * A soft drop shadow for cards built from three stacked, growing translucent rounded rectangles. It looks like an
+ * elevation shadow but is three plain draw calls: Modifier.shadow() makes the GPU render a real blurred shadow per card,
+ * which is slow on TV chips with a full table of cards. Apply BEFORE clip.
+ */
+internal fun Modifier.softShadow(corner: Dp, lift: Dp = 3.dp): Modifier = this.drawBehind {
+    val dy = lift.toPx()
+    val c = corner.toPx()
+    for (i in 0 until 3) {
+        val g = (4f - i * 1.5f).dp.toPx()   // grows 1, 2.5, 4 dp outward, darkest in the middle
+        drawRoundRect(
+            Color.Black.copy(alpha = 0.07f + 0.05f * i),
+            Offset(-g, dy - g), Size(size.width + 2f * g, size.height + 2f * g), CornerRadius(c + g),
+        )
+    }
+}
+
 // ---------------------------------------------------------------- table
 
 private val Bronze = Color(0xFF8A5A2B)
-private val Panel2 = Color(0xFF150A10)
+private val TableEdge = Color(0xFF4A1A28)
 internal val Wine = Color(0xFF12071D)
 
 /** Dark ornate frame: a bronze outer line with a thin gold line inside. */
@@ -273,27 +306,6 @@ private fun Frame(x: Float, y: Float, w: Float, h: Float, content: @Composable B
             .border(2.dp, Gold.copy(alpha = 0.8f), RoundedCornerShape(9.dp)),
         content = content,
     )
-}
-
-/** Straight black stitches in two horizontal rows, just inside the top and bottom edges of the green felt, like a stitched table rim. */
-@Composable
-private fun StitchEdge() {
-    Canvas(at(0f, 590f, 1920f, 385f)) {
-        val k = size.width / 1920f              // design units -> pixels
-        val arm = 6f                            // half the length of one stitch
-        val thread = Path()
-        fun stitch(cx: Float, cy: Float) {
-            thread.moveTo((cx - arm) * k, cy * k); thread.lineTo((cx + arm) * k, cy * k)
-        }
-        var x = 24f
-        while (x < 1900f) {
-            for (y in listOf(20f, 362f)) {      // the two rows, measured from the top of the felt
-                stitch(x, y)
-            }
-            x += 26f
-        }
-        drawPath(thread, Color.Black, style = Stroke(3f * k))
-    }
 }
 
 /**
@@ -315,90 +327,119 @@ private val WeaveBitmap: ImageBitmap by lazy {
 private val WeaveTexture: Brush by lazy { ShaderBrush(ImageShader(WeaveBitmap, TileMode.Repeated, TileMode.Repeated)) }
 
 /**
- * Static lighting drawn in one pass. The red lane and the green felt are ONE table, so the light treats them as one flat
- * surface: only its outer edges are shaded (under the opponents' bar and above the rail), and a wooden rail runs above your bar.
- * Spans past both sides of the design; popups hide the outer parts.
+ * The whole static table in ONE cached draw pass: opponents' bar, the red lane, the green felt with its weave and black
+ * stitches, your bar, the edge lines, the light falling off the table edges and the wooden rail above your bar.
+ * The red lane and the green felt are ONE table, so the light only shades the outer edges (under the opponents' bar and
+ * above the rail). It spans past both sides of the 1920 design; popups hide the outer parts (the overlay clip).
+ *
+ * Brushes and the stitch path are built once per size (drawWithCache), and this composable only takes [overlay], so it is
+ * skipped on every other state change. It replaces about 35 separate boxes, several of them alpha layers.
  */
 @Composable
-private fun TableLight(overlay: Boolean) {
-    Canvas(at(-1400f, 0f, 4720f, 1080f)) {
-        val k = size.width / 4720f
-        fun px(v: Float) = (v + 1400f) * k
-        fun py(v: Float) = v * k
-        val w = size.width
-        clipRect(if (overlay) px(0f) else 0f, 0f, if (overlay) px(1920f) else w, size.height) {
-            // Top edge of the table, under the opponents' bar.
-            drawRect(Brush.verticalGradient(listOf(Color(0x80000000), Color.Transparent), startY = py(230f), endY = py(290f)), Offset(0f, py(230f)), Size(w, py(60f)))
-            // Bottom edge of the table, above the rail.
-            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0x80000000)), startY = py(915f), endY = py(975f)), Offset(0f, py(915f)), Size(w, py(60f)))
-            // Wooden rail above your bar: body, lit top edge, dark bottom edge.
-            drawRect(Color(0xFF3A2012), Offset(0f, py(975f)), Size(w, py(14f)))
-            drawRect(Color(0xFF9A6A3C), Offset(0f, py(975f)), Size(w, py(3f)))
-            drawRect(Color(0xFF24120A), Offset(0f, py(986f)), Size(w, py(3f)))
+private fun StaticBackdrop(overlay: Boolean) {
+    Box(
+        at(-1400f, 0f, 4720f, 1080f).drawWithCache {
+            val k = size.width / 4720f
+            fun px(v: Float) = (v + 1400f) * k
+            fun py(v: Float) = v * k
+            val w = size.width
+            val lane = Brush.verticalGradient(
+                0f to Color(0xFF2A0508), 0.30f to Color(0xFF6E0B15), 0.59f to Color(0xFFD2171F), 0.88f to Color(0xFF6E0B15), 1f to Color(0xFF2A0508),
+                startY = py(230f), endY = py(590f),
+            )
+            val felt = Brush.verticalGradient(listOf(Color(0xFF123D28), Color(0xFF0C2A1B)), startY = py(590f), endY = py(975f))
+            val topShade = Brush.verticalGradient(listOf(Color(0x80000000), Color.Transparent), startY = py(230f), endY = py(290f))
+            val bottomShade = Brush.verticalGradient(listOf(Color.Transparent, Color(0x80000000)), startY = py(915f), endY = py(975f))
+            // Straight black stitches in two rows just inside the top and bottom edges of the felt.
+            val stitches = Path().apply {
+                var x = 24f
+                while (x < 1900f) {
+                    for (y in floatArrayOf(610f, 952f)) {
+                        moveTo(px(x - 6f), py(y)); lineTo(px(x + 6f), py(y))
+                    }
+                    x += 26f
+                }
+            }
+            onDrawBehind {
+                val left = if (overlay) px(0f) else 0f
+                val right = if (overlay) px(1920f) else w
+                clipRect(left, 0f, right, size.height) {
+                    drawRect(Color(0xFF14080D), Offset(0f, 0f), Size(w, py(230f)))
+                    drawRect(lane, Offset(0f, py(230f)), Size(w, py(360f)))
+                    drawRect(felt, Offset(0f, py(590f)), Size(w, py(385f)))
+                    drawRect(WeaveTexture, Offset(0f, 0f), Size(w, py(230f)), alpha = 0.6f)
+                    drawRect(WeaveTexture, Offset(0f, py(230f)), Size(w, py(360f)), alpha = 0.8f)
+                    drawRect(WeaveTexture, Offset(0f, py(590f)), Size(w, py(385f)))
+                    drawPath(stitches, Color.Black, style = Stroke(3f * k))
+                    drawRect(Color(0xFF12060A), Offset(0f, py(975f)), Size(w, py(105f)))
+                    drawRect(TableEdge, Offset(0f, py(226f)), Size(w, py(4f)))
+                    drawRect(TableEdge, Offset(0f, py(588f)), Size(w, py(4f)))
+                    // Light falling off the top and bottom edges of the table.
+                    drawRect(topShade, Offset(0f, py(230f)), Size(w, py(60f)))
+                    drawRect(bottomShade, Offset(0f, py(915f)), Size(w, py(60f)))
+                    // Wooden rail above your bar: body, lit top edge, dark bottom edge.
+                    drawRect(Color(0xFF3A2012), Offset(0f, py(975f)), Size(w, py(14f)))
+                    drawRect(Color(0xFF9A6A3C), Offset(0f, py(975f)), Size(w, py(3f)))
+                    drawRect(Color(0xFF24120A), Offset(0f, py(986f)), Size(w, py(3f)))
+                }
+            }
         }
-    }
+    )
+}
+
+/**
+ * Whoever's turn it is gets a steady rectangle: blue for opponents, yellow for you. The three fade values are States
+ * read only while drawing, so a fade repaints this one canvas and never recomposes anything.
+ */
+@Composable
+private fun TurnGlow(g1: State<Float>, g2: State<Float>, gh: State<Float>, overlay: Boolean) {
+    Box(
+        at(-1400f, 0f, 4720f, 1080f).drawBehind {
+            val k = size.width / 4720f
+            fun px(v: Float) = (v + 1400f) * k
+            fun py(v: Float) = v * k
+            val a1 = g1.value
+            val a2 = g2.value
+            val ah = gh.value
+            val blue = Color(0xFF3B82F6)
+            if (a1 > 0.004f) {
+                drawRect(Color(0x553B82F6), Offset(px(0f), 0f), Size(960f * k, py(226f)), alpha = a1)
+                drawRect(blue, Offset(px(8f), py(8f)), Size(944f * k, 210f * k), alpha = a1, style = Stroke(8f * k))
+            }
+            if (a2 > 0.004f) {
+                drawRect(Color(0x553B82F6), Offset(px(960f), 0f), Size(960f * k, py(226f)), alpha = a2)
+                drawRect(blue, Offset(px(968f), py(8f)), Size(944f * k, 210f * k), alpha = a2, style = Stroke(8f * k))
+            }
+            if (ah > 0.004f) {
+                val left = if (overlay) px(0f) else 0f
+                val right = if (overlay) px(1920f) else size.width
+                clipRect(left, 0f, right, size.height) {
+                    drawRect(Color(0x44FFD84D), Offset(0f, py(590f)), Size(size.width, py(385f)), alpha = ah)
+                }
+                drawRect(Color(0xFFFFD84D), Offset(px(10f), py(598f)), Size(1900f * k, 369f * k), alpha = ah, style = Stroke(8f * k))
+            }
+        }
+    )
 }
 
 @Composable
 private fun Backdrop(s: TableState, mode: GameMode?) {
-    val edge = Color(0xFF4A1A28)
-    // On a screen wider than 16:9 the design is letterboxed. These panels continue each band past both sides of the
+    // On a screen wider than 16:9 the design is letterboxed. StaticBackdrop continues each band past both sides of the
     // 1920-wide design, so the bars take the same colours: nothing is stretched or cropped, and on 16:9 they sit off-screen.
-    // Popups hide them, so the bars go black behind a popup, as before.
+    // Popups hide the outer parts, so the bars go black behind a popup, as before.
     val overlay = s.result != null || s.challenge != null || s.coverStake > 0 || s.showDumped || s.sapawChoice != null || s.viewing || s.showDeck || s.countingCards
-    val side = 1400f
-    @Composable
-    fun sides(y: Float, h: Float, brush: Brush, a: Float = 1f) {
-        val shown = if (overlay) 0f else a
-        Panel(-side, y, side, h, brush, a = shown)
-        Panel(1920f, y, side, h, brush, a = shown)
-    }
-    sides(0f, 230f, SolidColor(Color(0xFF14080D)))
-    sides(230f, 360f, Brush.verticalGradient(
-        0f to Color(0xFF2A0508), 0.30f to Color(0xFF6E0B15), 0.59f to Color(0xFFD2171F), 0.88f to Color(0xFF6E0B15), 1f to Color(0xFF2A0508),
-    ))
-    sides(590f, 385f, Brush.verticalGradient(listOf(Color(0xFF123D28), Color(0xFF0C2A1B))))   // same as the felt
-    sides(975f, 105f, SolidColor(Color(0xFF12060A)))
-    sides(226f, 4f, SolidColor(edge))
-    sides(588f, 4f, SolidColor(edge))
-    sides(0f, 230f, WeaveTexture, 0.6f)
-    sides(230f, 360f, WeaveTexture, 0.8f)
-    sides(590f, 385f, WeaveTexture)
-    // Full-width bands: opponents' bar, a dim lane for melds, the crimson spotlight, a dim lane, the green table, your bar.
-    Panel(0f, 0f, 1920f, 230f, SolidColor(Color(0xFF14080D)))
-    // The whole middle area (meld lanes + deck lane) is one vertical gradient: dark red -> bright red -> dark red.
-    Panel(0f, 230f, 1920f, 360f, Brush.verticalGradient(
-        0f to Color(0xFF2A0508), 0.30f to Color(0xFF6E0B15), 0.59f to Color(0xFFD2171F), 0.88f to Color(0xFF6E0B15), 1f to Color(0xFF2A0508),
-    ))
-    Panel(0f, 590f, 1920f, 385f, Brush.verticalGradient(listOf(Color(0xFF123D28), Color(0xFF0C2A1B))))
-    Panel(0f, 0f, 1920f, 230f, WeaveTexture, a = 0.6f)
-    Panel(0f, 230f, 1920f, 360f, WeaveTexture, a = 0.8f)
-    Panel(0f, 590f, 1920f, 385f, WeaveTexture)
-    StitchEdge()
-    Panel(0f, 975f, 1920f, 105f, SolidColor(Color(0xFF12060A)))
-    Panel(0f, 226f, 1920f, 4f, SolidColor(edge))
-    Panel(0f, 588f, 1920f, 4f, SolidColor(edge))
-    TableLight(overlay)
+    StaticBackdrop(overlay)
 
     // The casino name, faint, behind your cards.
-    Box(at(0f, 640f, 1690f, 120f).alpha(0.08f), contentAlignment = Alignment.Center) {
-        Txt("LWRNZ CASINO", 96f, Gold, FontWeight.Black, serif = true, spacing = 14f)
+    Box(at(0f, 640f, 1690f, 120f), contentAlignment = Alignment.Center) {
+        Txt("LWRNZ CASINO", 96f, Gold.copy(alpha = 0.08f), FontWeight.Black, serif = true, spacing = 14f)
     }
 
     val live = s.result == null
-    val g1 by animateFloatAsState(if (live && s.turn == 1) 1f else 0f, label = "g1")
-    val g2 by animateFloatAsState(if (live && s.turn == 2) 1f else 0f, label = "g2")
-    val gh by animateFloatAsState(if (live && s.turn == s.human && s.revealed) 1f else 0f, label = "gh")
-    // Whoever's turn it is gets a steady rectangle (no looping animation, it made the TV lag): blue for opponents, yellow for you.
-    val blue = SolidColor(Color(0x553B82F6))
-    val yellow = SolidColor(Color(0x44FFD84D))
-    Panel(0f, 0f, 960f, 226f, blue, a = g1)
-    Panel(960f, 0f, 960f, 226f, blue, a = g2)
-    sides(590f, 385f, yellow, gh)
-    Panel(0f, 590f, 1920f, 385f, yellow, a = gh)
-    Box(at(4f, 4f, 952f, 218f).alpha(g1).border(8.dp, Color(0xFF3B82F6)))
-    Box(at(964f, 4f, 952f, 218f).alpha(g2).border(8.dp, Color(0xFF3B82F6)))
-    Box(at(6f, 594f, 1908f, 377f).alpha(gh).border(8.dp, Color(0xFFFFD84D)))
+    val g1 = animateFloatAsState(if (live && s.turn == 1) 1f else 0f, label = "g1")
+    val g2 = animateFloatAsState(if (live && s.turn == 2) 1f else 0f, label = "g2")
+    val gh = animateFloatAsState(if (live && s.turn == s.human && s.revealed) 1f else 0f, label = "gh")
+    TurnGlow(g1, g2, gh, overlay)
 
     Avatar(s, 1, 100f, true, g1)
     Avatar(s, 2, 1710f, false, g2)
@@ -409,18 +450,24 @@ private fun Backdrop(s: TableState, mode: GameMode?) {
     if (!s.viewing) PotPanel(s)   // in the table view the same panel is drawn above the cards (ViewBar)
 }
 
-/** Hitter's Pot (two hits) and the Bet (winner takes it every round) are two separate pots. */
+/** The parts of the pot panel that never change: the frame, the chip pile and the title. */
 @Composable
-internal fun PotPanel(s: TableState) {
-    val hasHitter = s.hits > 0 && s.hitter >= 0
+private fun PotChrome() {
     Frame(1360f, 385f, 470f, 120f)
-    Box(at(1376f, 400f, 92f, 90f).background(Color(0xFF050205)).border(4.dp, Color(0xFF2EC25E))) {
-        if (hasHitter) Portrait(s.cast[s.hitter], Modifier.fillMaxSize().padding(4.dp))
-    }
     Box(at(1484f, 440f)) { ChipIcon(34.dp) }
     Box(at(1508f, 450f)) { ChipIcon(34.dp) }
     Box(at(1494f, 420f)) { ChipIcon(34.dp) }
     Txt("HITTER’S POT", 26f, Cream, FontWeight.Black, serif = true, center = true, modifier = at(1560f, 396f, 260f))
+}
+
+/** Hitter's Pot (two hits) and the Bet (winner takes it every round) are two separate pots. */
+@Composable
+internal fun PotPanel(s: TableState) {
+    val hasHitter = s.hits > 0 && s.hitter >= 0
+    PotChrome()
+    Box(at(1376f, 400f, 92f, 90f).background(Color(0xFF050205)).border(4.dp, Color(0xFF2EC25E))) {
+        if (hasHitter) Portrait(s.cast[s.hitter], Modifier.fillMaxSize().padding(4.dp))
+    }
     Row(at(1560f, 440f, 260f, 52f), Arrangement.End, Alignment.CenterVertically) {
         ChipIcon(30.dp)
         Spacer(Modifier.width(10.dp))
@@ -537,10 +584,17 @@ private fun Bubble(s: TableState, p: Int, x: Float, left: Boolean) {
 
 /** An opponent: portrait with their name below, chips beside it (right before the card fan), and Won / Rounds next to the shield. */
 @Composable
-private fun Avatar(s: TableState, p: Int, x: Float, left: Boolean, glow: Float) {
+private fun Avatar(s: TableState, p: Int, x: Float, left: Boolean, glow: State<Float>) {
     val c = s.cast[p]
     Box(at(x - 5f, 67f, 120f, 120f).slab(0.dp, Color(0xFF14233F), 7.dp).border(5.dp, Color(0xFF2D5BD6)))
-    Box(at(x, 72f, 110f, 110f).border((3 + 3 * glow).dp, Gold)) { Portrait(c, Modifier.fillMaxSize()) }
+    // The gold rim thickens while it is this opponent's turn; the thickness is read only while drawing.
+    Box(
+        at(x, 72f, 110f, 110f).drawWithContent {
+            drawContent()
+            val bw = (3f + 3f * glow.value).dp.toPx()
+            drawRect(Gold, Offset(bw / 2f, bw / 2f), Size(size.width - bw, size.height - bw), style = Stroke(bw))
+        }
+    ) { Portrait(c, Modifier.fillMaxSize()) }
     Txt(c.name, 30f, Gold, center = true, modifier = at(x - 15f, 190f, 140f))
     if (left) {
         Row(at(232f, 66f, 300f, 44f), verticalAlignment = Alignment.CenterVertically) {
@@ -558,6 +612,18 @@ private fun Avatar(s: TableState, p: Int, x: Float, left: Boolean, glow: Float) 
     }
 }
 
+/** The parts of the bottom-left and right panels that never change (frames and their fixed labels). */
+@Composable
+private fun HudChrome() {
+    Frame(100f, 650f, 150f, 150f)
+    Txt("hold OK = fight", 17f, Color(0xFFE0A030), FontWeight.Medium, center = true, modifier = at(100f, 752f, 150f))
+    Frame(1690f, 620f, 140f, 340f)
+    Txt("HAND’S", 19f, Cream, center = true, modifier = at(1690f, 636f, 140f))
+    Txt("VALUE", 19f, Cream, center = true, modifier = at(1690f, 658f, 140f))
+    Txt("SORT · 1", 24f, Cream, center = true, modifier = at(1690f, 786f, 140f))
+    Txt("YOU", 24f, Gold, modifier = at(200f, 1040f))
+}
+
 @Composable
 private fun Hud(vm: TableViewModel, onQuit: () -> Unit) {
     val s = vm.state
@@ -565,17 +631,16 @@ private fun Hud(vm: TableViewModel, onQuit: () -> Unit) {
     val draw = myTurn && s.phase == Phase.DRAW
     val act = myTurn && s.phase == Phase.ACT
     val mine = s.handOf(s.human).map { it.card }
-    val value = deadwoodPoints(mine)   // only the cards outside your combos count, whatever the sort
+    val value = remember(mine) { deadwoodPoints(mine) }   // only the cards outside your combos count, whatever the sort
 
+    HudChrome()
     if (!s.viewing) {
         StockPile(s.stockCount, draw, s.dealingNow) { vm.draw() }
         DiscardPile(s)
     }
 
     // Left: FIGHT only (hold OK also fights). Back quits.
-    Frame(100f, 650f, 150f, 150f)
     TvButton("FIGHT", at(115f, 672f, 120f, 68f), draw, fontSp = 30f, focusable = false, bg = Color(0xFF2A1A08), rim = Color(0xFFE0A030)) { vm.fight() }
-    Txt("hold OK = fight", 17f, Color(0xFFE0A030), FontWeight.Medium, center = true, modifier = at(100f, 752f, 150f))
     // Your own Won / Rounds, same format as the opponents' line.
     val myWon = s.won(s.human)
     Txt("Won: ${if (myWon > 0) "+" else ""}$myWon  Rounds: ${s.roundsWon[s.human]}", 20f, Cream, FontWeight.Medium, center = true, modifier = at(60f, 810f, 230f))
@@ -585,13 +650,9 @@ private fun Hud(vm: TableViewModel, onQuit: () -> Unit) {
     }
 
     // Right: Hand's Value and the sort button (the 1 key does the same).
-    Frame(1690f, 620f, 140f, 340f)
-    Txt("HAND’S", 19f, Cream, center = true, modifier = at(1690f, 636f, 140f))
-    Txt("VALUE", 19f, Cream, center = true, modifier = at(1690f, 658f, 140f))
     Box(at(1722f, 690f, 76f, 76f).slab(40.dp, Color(0xFF8A6418), 5.dp).clip(CircleShape).background(Wine).border(5.dp, Gold, CircleShape), contentAlignment = Alignment.Center) {
         Txt("$value", if (value >= 100) 30f else 38f, Cream, FontWeight.Black)
     }
-    Txt("SORT · 1", 24f, Cream, center = true, modifier = at(1690f, 786f, 140f))
     val sortShape = RoundedCornerShape(12.dp)
     Box(
         at(1708f, 824f, 104f, 100f).slab(12.dp, Color(0xFF8A6418), 6.dp).clip(sortShape).background(Color(0xFF1B0B10)).raised(sortShape).border(3.dp, Gold, sortShape)
@@ -611,7 +672,6 @@ private fun Hud(vm: TableViewModel, onQuit: () -> Unit) {
 
     // Bottom bar: you, your chips, and the number-key buttons (keys unchanged).
     Box(at(90f, 982f, 94f, 94f).slab(0.dp, Color(0xFF8A6418), 5.dp).border(4.dp, Gold)) { Portrait(s.cast[s.human], Modifier.fillMaxSize()) }
-    Txt("YOU", 24f, Gold, modifier = at(200f, 1040f))
     Row(at(262f, 1004f, 540f, 70f), verticalAlignment = Alignment.CenterVertically) {
         ChipIcon(38.dp)
         Spacer(Modifier.width(12.dp))
@@ -632,7 +692,8 @@ private fun KeyButton(key: String, label: String, modifier: Modifier, enabled: B
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(30.dp)
     Row(
-        modifier.alpha(if (enabled) 1f else 0.4f).slab(30.dp, Color(0xFF160B2A), 6.dp).clip(shape).frosted(shape, Color(0xB32B1744)).raised(shape)
+        modifier.then(if (enabled) Modifier else Modifier.alpha(0.4f))   // no alpha layer at all while enabled
+            .slab(30.dp, Color(0xFF160B2A), 6.dp).clip(shape).frosted(shape, Color(0xB32B1744)).raised(shape)
             .border(if (focused) 5.dp else 2.dp, if (focused) Color.White else Gold, shape)
             .focusProperties { canFocus = false }   // D-pad stays on the cards; these work by touch and the number keys
             .onFocusChanged { focused = it.isFocused }
@@ -677,13 +738,15 @@ private fun StockPile(count: Int, enabled: Boolean, dealing: Boolean, onClick: (
     }
 }
 
+private val DumpDash = PathEffect.dashPathEffect(floatArrayOf(18f, 16f))
+
 @Composable
 private fun DiscardPile(s: TableState) {
     var focused by remember { mutableStateOf(false) }
     Canvas(at(978f, 374f, 116f, 158f)) {
         drawRoundRect(
             Gold.copy(alpha = 0.7f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(14f),
-            style = Stroke(3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 16f))),
+            style = Stroke(3f, pathEffect = DumpDash),
         )
     }
     Box(
@@ -715,6 +778,7 @@ private fun Banner(s: TableState) {
 /**
  * A short one-shot effect (no looping, so it stays light on the TV).
  * FIRE: flames rising off the cards and fading orange -> red. SAPAW: a golden ring, sparks and a "SAPAW!" pop.
+ * The progress value is read only while drawing, so a running effect never recomposes.
  */
 @Composable
 private fun FxView(f: Fx, s: TableState) {
@@ -728,9 +792,9 @@ private fun FxView(f: Fx, s: TableState) {
     }
     // Per-particle random seeds: x position, birth time, rise speed, sway.
     val seeds = remember { val r = kotlin.random.Random(f.id * 31 + 7); List(32) { floatArrayOf(r.nextFloat(), r.nextFloat(), r.nextFloat(), r.nextFloat()) } }
-    if (t.value <= 0f) return
-    val u0 = t.value
     Canvas(Modifier.requiredSize(1920.dp, 1080.dp).zIndex(160f)) {
+        val u0 = t.value
+        if (u0 <= 0f) return@Canvas   // still waiting out its start delay
         val cx = f.center.x * density
         val cy = f.center.y * density
         val w = f.w * density
@@ -767,9 +831,14 @@ private fun FxView(f: Fx, s: TableState) {
         }
     }
     if (f.kind == FxKind.SAPAW) {
-        val e = 1f - (1f - u0) * (1f - u0)
-        Box(Modifier.zIndex(161f).offset((f.center.x - 120f).dp, (f.center.y - f.h / 2f - 60f - 50f * e).dp).width(240.dp)
-            .graphicsLayer { alpha = if (u0 < 0.6f) 1f else (1f - u0) / 0.4f; scaleX = 0.7f + 0.4f * e; scaleY = 0.7f + 0.4f * e },
+        Box(Modifier.zIndex(161f).offset((f.center.x - 120f).dp, (f.center.y - f.h / 2f - 60f).dp).width(240.dp)
+            .graphicsLayer {
+                val u = t.value
+                val e = 1f - (1f - u) * (1f - u)
+                alpha = if (u <= 0f) 0f else if (u < 0.6f) 1f else (1f - u) / 0.4f
+                translationY = -50f * e * density
+                scaleX = 0.7f + 0.4f * e; scaleY = 0.7f + 0.4f * e
+            },
             contentAlignment = Alignment.Center) {
             Txt("SAPAW!", 44f, Gold, FontWeight.Black, serif = true)
         }
@@ -778,7 +847,14 @@ private fun FxView(f: Fx, s: TableState) {
 
 // ---------------------------------------------------------------- cards
 
-/** One animated card: arcs to its slot, resizes, rotates and flips. */
+/**
+ * One animated card: arcs to its slot, resizes, rotates and flips.
+ *
+ * The card is laid out ONCE at its final size. Moving, resizing, rotating and flipping are all done in a single
+ * graphicsLayer (translation + scale + rotation), so a card in flight is only redrawn: no recomposition, no measure and
+ * no layout per frame. The scale is applied around the centre and the translation is corrected so the top-left corner
+ * lands exactly where it did when the size itself was animated.
+ */
 @Composable
 private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -> Unit)?, focusRequester: FocusRequester? = null, chow: Boolean = false, standsAs: Card? = null, onKey: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null) {
     val density = LocalDensity.current.density
@@ -827,40 +903,49 @@ private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -
     LaunchedEffect(slot.w) { w.animateTo(slot.w, tween(350)) }
     LaunchedEffect(slot.rot) { rot.animateTo(slot.rot, tween(300)) }
 
-    val ry by animateFloatAsState(if (sp.faceUp) 0f else 180f, tween(260), label = "flip")
+    val ry = animateFloatAsState(if (sp.faceUp) 0f else 180f, tween(260), label = "flip")
+    // Only the face/back switch is read in composition; the rotation itself is read while drawing.
+    val showFace by remember { derivedStateOf { ry.value <= 90f } }
     var focused by remember { mutableStateOf(false) }
+    val cardW = slot.w
 
     Box(
         Modifier.zIndex(slot.z)
-            .offset { val c = pos(); IntOffset((c.x * density).roundToInt(), (c.y * density).roundToInt()) }
-            .size(w.value.dp, (w.value * 1.4f).dp)
-            .graphicsLayer { rotationZ = rot.value; rotationY = ry; cameraDistance = 14f * density }
+            .size(cardW.dp, (cardW * 1.4f).dp)
+            .graphicsLayer {
+                val c = pos()
+                val sc = w.value / cardW
+                translationX = c.x * density + cardW * density * (1f - sc) / 2f
+                translationY = c.y * density + cardW * 1.4f * density * (1f - sc) / 2f
+                scaleX = sc; scaleY = sc
+                rotationZ = rot.value; rotationY = ry.value; cameraDistance = 14f * density
+            }
             .then(if (onKey != null) Modifier.onPreviewKeyEvent(onKey) else Modifier)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
-        if (ry <= 90f) CardFace(sp.card, w.value, slot.tint, selected || focused, chow, slot.gray, standsAs, slot.pink)
-        else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(w.value) }
+        if (showFace) CardFace(sp.card, cardW, slot.tint, selected || focused, chow, slot.gray, standsAs, slot.pink)
+        else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(cardW) }
     }
 }
+
+private val CardSheen = Brush.verticalGradient(0f to Color(0x30FFFFFF), 0.5f to Color.Transparent, 1f to Color(0x14000000))
+private val CardEdge = Color(0x22000000)
 
 @Composable
 internal fun CardFace(card: Card, w: Float, tint: Boolean, highlight: Boolean, chow: Boolean = false, gray: Boolean = false, standsAs: Card? = null, pink: Boolean = false) {
     val red = card.suit == Suit.HEARTS || card.suit == Suit.DIAMONDS
     val ink = if (red) Color(0xFFB3261E) else Ink
     val shape = RoundedCornerShape((w * .09f).dp)
+    // One node per card: soft shadow, rounded clip, face colour, printed-card sheen and a thin dark edge.
     Box(
-        Modifier.fillMaxSize().shadow(6.dp, shape).clip(shape)
+        Modifier.fillMaxSize().softShadow((w * .09f).dp, 3.dp).clip(shape)
             .background(if (pink) Color(0xFFF2A9F0) else if (chow) Color(0xFF9EDBFF) else if (tint) Color(0xFFBFE8B0) else if (gray) Color(0xFFD3D3D3) else Color(0xFFFBF7EE))
             .then(if (highlight) Modifier.border(4.dp, Gold, shape) else Modifier)
+            .background(CardSheen)
+            .border(1.dp, CardEdge, shape)
     ) {
-        // Printed-card sheen and a thin dark edge: one gradient fill, so it stays cheap with a full hand on screen.
-        Box(
-            Modifier.fillMaxSize()
-                .background(Brush.verticalGradient(0f to Color(0x30FFFFFF), 0.5f to Color.Transparent, 1f to Color(0x14000000)))
-                .border(1.dp, Color(0x22000000), shape)
-        )
         if (card.isJoker) {
             // Corner: a star, then JOKER spelled downward - or, once it is laid in a meld, the card it stands for.
             Canvas(Modifier.offset((w * .09f).dp, (w * .06f).dp).size((w * .2f).dp)) { drawStar(ink) }
@@ -880,8 +965,9 @@ internal fun CardFace(card: Card, w: Float, tint: Boolean, highlight: Boolean, c
             }
             Canvas(Modifier.align(Alignment.Center).size((w * .62f).dp, (w * .62f).dp)) { drawJester(ink) }
         } else {
+            val corner = remember(card) { "${card.rank.label}\n${card.suit.symbol}" }
             BasicText(
-                "${card.rank.label}\n${card.suit.symbol}",
+                corner,
                 Modifier.offset((w * .08f).dp, (w * .04f).dp),
                 style = TextStyle(color = ink, fontSize = (w * .22f).sp, fontWeight = FontWeight.Bold, lineHeight = (w * .23f).sp, textAlign = TextAlign.Center),
             )
@@ -944,17 +1030,17 @@ private fun DrawScope.drawFigure(ink: Color) {
     drawPath(body, ink)
 }
 
+private val CardBackStripes = Brush.linearGradient(
+    0f to Color(0xFFB3261E), 0.5f to Color(0xFFB3261E), 0.5f to Color(0xFF8C1A14), 1f to Color(0xFF8C1A14),
+    start = Offset.Zero, end = Offset(24f, 24f), tileMode = TileMode.Repeated,
+)
+
 @Composable
 private fun CardBack(w: Float) {
     val shape = RoundedCornerShape((w * .09f).dp)
     Box(
-        Modifier.fillMaxSize().shadow(4.dp, shape).clip(shape)
-            .background(
-                Brush.linearGradient(
-                    0f to Color(0xFFB3261E), 0.5f to Color(0xFFB3261E), 0.5f to Color(0xFF8C1A14), 1f to Color(0xFF8C1A14),
-                    start = Offset.Zero, end = Offset(24f, 24f), tileMode = TileMode.Repeated,
-                )
-            )
+        Modifier.fillMaxSize().softShadow((w * .09f).dp, 2.dp).clip(shape)
+            .background(CardBackStripes)
             .border((w * .035f).coerceAtLeast(2f).dp, Color(0xFFFBF7EE), shape)
     )
 }
@@ -970,7 +1056,7 @@ private fun ChipIcon(size: Dp) {
     )
 }
 
-/** Gold chips arcing from one spot to another, one after the other. */
+/** Gold chips arcing from one spot to another, one after the other. Each chip moves by layer translation only. */
 @Composable
 private fun ChipFlight(s: TableState, b: ChipBurst) {
     val density = LocalDensity.current.density
@@ -984,19 +1070,24 @@ private fun ChipFlight(s: TableState, b: ChipBurst) {
         s.chipFlights.remove(b)
     }
     prog.forEachIndexed { i, a ->
-        val t = a.value
-        if (t > 0f && t < 1f) {
-            val spread = 1f - t
-            val x = b.from.x + (b.to.x - b.from.x) * t + ((i % 3) - 1) * 14f * spread - 20f
-            val y = b.from.y + (b.to.y - b.from.y) * t + (((i / 3) % 3) - 1) * 10f * spread - 20f - 70f * sin(PI.toFloat() * t)
-            Box(
-                Modifier.zIndex(150f)
-                    .offset { IntOffset((x * density).roundToInt(), (y * density).roundToInt()) }
-                    .size(40.dp).clip(CircleShape).background(Gold)
-                    .border(4.dp, Color(0xFFB8860B), CircleShape)
-                    .padding(8.dp).border(2.dp, Color(0xFFFFF3C4), CircleShape)
-            )
-        }
+        Box(
+            Modifier.zIndex(150f).size(40.dp)
+                .graphicsLayer {
+                    val t = a.value
+                    if (t <= 0f || t >= 1f) {
+                        alpha = 0f   // not started yet, or already landed
+                    } else {
+                        val spread = 1f - t
+                        val x = b.from.x + (b.to.x - b.from.x) * t + ((i % 3) - 1) * 14f * spread - 20f
+                        val y = b.from.y + (b.to.y - b.from.y) * t + (((i / 3) % 3) - 1) * 10f * spread - 20f - 70f * sin(PI.toFloat() * t)
+                        translationX = x * density
+                        translationY = y * density
+                    }
+                }
+                .clip(CircleShape).background(Gold)
+                .border(4.dp, Color(0xFFB8860B), CircleShape)
+                .padding(8.dp).border(2.dp, Color(0xFFFFF3C4), CircleShape)
+        )
     }
 }
 
@@ -1069,26 +1160,33 @@ private fun CountingCardsOverlay(s: TableState) {
     }
 }
 
-/** Four aces (spade, heart, club, diamond) that turn over one by one and then turn back, in a loop. */
+/**
+ * Four aces (spade, heart, club, diamond) that turn over one by one and then turn back, in a loop.
+ * The loop value is read only while drawing; each card recomposes only at the moment it switches between back and face.
+ */
 @Composable
 private fun FlippingAces() {
-    val t by rememberInfiniteTransition(label = "aces").animateFloat(
+    val t = rememberInfiniteTransition(label = "aces").animateFloat(
         0f, 1f, infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Restart), label = "acesT",
     )
     val aces = listOf(Suit.SPADES, Suit.HEARTS, Suit.CLUBS, Suit.DIAMONDS)
     Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) {
         aces.forEachIndexed { i, suit ->
-            val up = ((t - (0.06f + 0.09f * i)) / 0.12f).coerceIn(0f, 1f)      // turning face up
-            val down = ((t - (0.58f + 0.09f * i)) / 0.12f).coerceIn(0f, 1f)    // turning back face down
-            val f = up - down                                                   // 0 = back, 1 = face
-            val showFace = f > 0.5f
-            val angle = if (showFace) (1f - f) * 180f else f * 180f
-            val lift = kotlin.math.sin(f * PI.toFloat()) * 10f
+            // 0 = back, 1 = face
+            fun faceAmount(tv: Float): Float {
+                val up = ((tv - (0.06f + 0.09f * i)) / 0.12f).coerceIn(0f, 1f)      // turning face up
+                val down = ((tv - (0.58f + 0.09f * i)) / 0.12f).coerceIn(0f, 1f)    // turning back face down
+                return up - down
+            }
+            val showFace by remember { derivedStateOf { faceAmount(t.value) > 0.5f } }
             Box(
                 Modifier.size(100.dp, 140.dp).graphicsLayer {
-                    rotationY = if (showFace) -angle else angle
+                    val f = faceAmount(t.value)
+                    val face = f > 0.5f
+                    val angle = if (face) (1f - f) * 180f else f * 180f
+                    rotationY = if (face) -angle else angle
                     cameraDistance = 14f * density
-                    translationY = -lift * density
+                    translationY = -kotlin.math.sin(f * PI.toFloat()) * 10f * density
                 },
             ) {
                 if (showFace) AceFace(suit) else CardBack(100f)
@@ -1102,7 +1200,7 @@ private fun AceFace(suit: Suit) {
     val red = suit == Suit.HEARTS || suit == Suit.DIAMONDS
     val ink = if (red) Color(0xFFB3261E) else Ink
     val shape = RoundedCornerShape(9.dp)
-    Box(Modifier.fillMaxSize().shadow(4.dp, shape).clip(shape).background(Color(0xFFFBF7EE))) {
+    Box(Modifier.fillMaxSize().softShadow(9.dp, 3.dp).clip(shape).background(Color(0xFFFBF7EE))) {
         Column(Modifier.padding(start = 10.dp, top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Txt("A", 26f, ink, FontWeight.Medium)
             Txt(suit.symbol, 28f, ink, FontWeight.Black)
