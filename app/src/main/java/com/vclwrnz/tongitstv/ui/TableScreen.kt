@@ -424,7 +424,9 @@ internal fun PotPanel(s: TableState) {
     Row(at(1560f, 440f, 260f, 52f), Arrangement.End, Alignment.CenterVertically) {
         ChipIcon(30.dp)
         Spacer(Modifier.width(10.dp))
-        Txt("${s.pot}", 44f, Gold, FontWeight.Black)
+        Box(Modifier.width(215.dp), contentAlignment = Alignment.CenterEnd) {
+            Txt("${s.pot}", if (s.pot >= 10000000) 34f else 44f, Gold, FontWeight.Black)
+        }
     }
     Txt("Hits: ${s.hits}", 18f, Color(0xFFCDB8E8), FontWeight.Medium, modifier = at(1680f, 430f))
 
@@ -437,12 +439,9 @@ internal fun PotPanel(s: TableState) {
         Spacer(Modifier.weight(1f))
         ChipIcon(28.dp)
         Spacer(Modifier.width(10.dp))
-        Txt("${s.bet}", 38f, Cream, FontWeight.Black)
-    }
-    if (hasHitter) {
-        Txt("${s.names[s.hitter]}: 1 hit - the next one takes the Hitter’s Pot", 18f, Cream, FontWeight.Medium, center = true, modifier = at(1360f, 578f, 470f))
-    } else if (s.hintsVisible) {
-        Txt("2 hits in a row takes the Hitter’s Pot", 18f, Cream, FontWeight.Medium, center = true, modifier = at(1360f, 578f, 470f))
+        Box(Modifier.width(170.dp), contentAlignment = Alignment.CenterEnd) {
+            Txt("${s.bet}", 38f, Cream, FontWeight.Black)
+        }
     }
 }
 
@@ -551,7 +550,7 @@ private fun Avatar(s: TableState, p: Int, x: Float, left: Boolean, glow: Float) 
             ChipIcon(30.dp); Spacer(Modifier.width(10.dp)); Txt(fmt(s.oppChips[p]), 32f, Gold)
         }
     } else {
-        Row(at(1390f, 66f, 300f, 44f), Arrangement.End, Alignment.CenterVertically) {
+        Row(at(1480f, 66f, 300f, 44f), verticalAlignment = Alignment.CenterVertically) {
             ChipIcon(30.dp); Spacer(Modifier.width(10.dp)); Txt(fmt(s.oppChips[p]), 32f, Gold)
         }
     }
@@ -1093,7 +1092,7 @@ private fun ViewPiles(s: TableState) {
 private fun CountingCardsOverlay(s: TableState) {
     AnimatedVisibility(
         s.countingCards, Modifier.zIndex(400f),
-        enter = fadeIn(tween(450)), exit = fadeOut(tween(450)),
+        enter = fadeIn(tween(450)), exit = fadeOut(tween(150)),
     ) {
         Box(
             Modifier.requiredSize(1920.dp, 1080.dp).background(Color(0xE6000000)).pointerInput(Unit) { detectTapGestures { } },   // swallows taps
