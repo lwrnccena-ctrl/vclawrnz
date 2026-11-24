@@ -174,9 +174,22 @@ fun TableScreen(vm: TableViewModel = viewModel(), onQuit: () -> Unit = {}) {
 
 private fun fmt(n: Int): String = String.format(java.util.Locale.US, "%,d", n)
 
+/**
+ * Places an element at (x, y) in the 1920x1080 design space with an exact size.
+ *
+ * The size is allowed to EXCEED the parent's constraints (wrapContent*(unbounded = true) hands the child unbounded
+ * space and anchors it top-start). Without that, a plain width()/size() is clamped to the 1920dp design box, so the
+ * full-width bands that run past both sides of the design (4720dp wide, starting at -1400) were cut off at 1920dp.
+ */
 internal fun at(x: Float, y: Float, w: Float? = null, h: Float? = null): Modifier {
     val m = Modifier.offset(x.dp, y.dp)
-    return if (w != null && h != null) m.size(w.dp, h.dp) else if (w != null) m.width(w.dp) else m
+    return when {
+        w != null && h != null ->
+            m.wrapContentSize(Alignment.TopStart, unbounded = true).size(w.dp, h.dp)
+        w != null ->
+            m.wrapContentWidth(Alignment.Start, unbounded = true).width(w.dp)
+        else -> m
+    }
 }
 
 @Composable
@@ -1029,7 +1042,6 @@ private fun ViewPiles(s: TableState) {
     Fan("REMAINING DECK (${s.deckList.size})  ·  pink = next draw", s.deckList.reversed(), VIEW_DECK_Y)
 }
 
-/** The cards still in the deck, next card to draw first. */
 /**
  * Shown when the deck runs out: the table fades to a dark backdrop and four aces flip one after the other
  * (face up in turn, then face down in turn) above "Counting Cards". Fades in and out.
