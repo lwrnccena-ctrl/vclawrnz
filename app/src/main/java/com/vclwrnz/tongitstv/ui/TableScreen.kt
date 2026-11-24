@@ -1179,7 +1179,7 @@ private fun ResultOverlay(vm: TableViewModel) {
                     ResultKind.TONGITS -> "Tongits!"
                     ResultKind.FIGHT -> "wins the fight"
                     ResultKind.FIGHT_ALL_FOLDED -> "everyone folded"
-                    ResultKind.STOCK_EMPTY -> "lowest hand when the deck ran out (no meld = burned)"
+                    ResultKind.STOCK_EMPTY -> if (r.burned.isEmpty()) "lowest hand when the deck ran out (no meld = burned)" else "lowest hand when the deck ran out. Burned: ${r.burned.joinToString(", ") { s.names[it] }}, each pays ${s.names[r.winner]} up to ${fmt(s.stake * BURN_RATIO)}"
                 }
                 Spacer(Modifier.height(16.dp))
                 Txt("${s.names[r.winner]} wins: $why", 40f)

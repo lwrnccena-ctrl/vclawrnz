@@ -68,7 +68,7 @@ class TongitsEngine(
     private fun drawStock(): Boolean {
         if (phase != Phase.DRAW) return false
         if (stock.isEmpty()) {
-            finish(stockEmptyWinner(), ResultKind.STOCK_EMPTY)
+            finish(stockEmptyWinner(), ResultKind.STOCK_EMPTY, burned = burnedPlayers())
             return true
         }
         val c = stock.removeLast()
@@ -157,6 +157,12 @@ class TongitsEngine(
         if (hand.isEmpty() || deadwoodPoints(hand) == 0) finish(current, ResultKind.TONGITS)
     }
 
+    /** Deck ran out: the players with no meld (and no secret meld) are burned and pay the winner. Nobody is burned if nobody has a meld. */
+    private fun burnedPlayers(): List<Int> {
+        val pool = players.indices.filter { players[it].melds.isNotEmpty() || hasSecretMeld(players[it].hand) }
+        return if (pool.isEmpty()) emptyList() else players.indices.filter { it !in pool }
+    }
+
     /** Deck ran out: lowest hand wins, but anyone with no meld (and no secret meld) is burned and cannot win. */
     private fun stockEmptyWinner(): Int {
         val pool = players.indices.filter { players[it].melds.isNotEmpty() || hasSecretMeld(players[it].hand) }.ifEmpty { players.indices.toList() }
@@ -167,7 +173,7 @@ class TongitsEngine(
         // Deck is gone: the round ends right away, lowest hand wins (nobody has to draw).
         currentPlayer.burned = false   // a sapaw only stops you fighting on your next turn
         if (stock.isEmpty()) {
-            finish(stockEmptyWinner(), ResultKind.STOCK_EMPTY)
+            finish(stockEmptyWinner(), ResultKind.STOCK_EMPTY, burned = burnedPlayers())
             return
         }
         current = (current + 1) % players.size
@@ -175,8 +181,8 @@ class TongitsEngine(
         listener(GameEvent.TurnChanged(current))
     }
 
-    private fun finish(winner: Int, kind: ResultKind, fighters: List<Int> = emptyList()) {
-        val r = GameResult(winner, kind, players.map { it.handPoints() }, fighters)
+    private fun finish(winner: Int, kind: ResultKind, fighters: List<Int> = emptyList(), burned: List<Int> = emptyList()) {
+        val r = GameResult(winner, kind, players.map { it.handPoints() }, fighters, burned)
         result = r
         phase = Phase.GAME_OVER
         listener(GameEvent.GameOver(r))

@@ -41,6 +41,17 @@ object AiStyles {
     )
 
     fun of(name: String): AiStyle = byName[name] ?: BALANCED
+
+    /** The same character at a hard table: no bluffs, no random wobble, always takes and melds what it can, and keeps its cards safer. */
+    fun hard(name: String): AiStyle {
+        val s = of(name)
+        return AiStyle(
+            s.label, s.fightAt, s.challengeAt,
+            bluff = 0f, takeChance = 1f, meldChance = 1f, sapawChance = 1f,
+            burnFirst = s.burnFirst, pointWeight = s.pointWeight,
+            synergyWeight = maxOf(s.synergyWeight, 5), caution = maxOf(s.caution, 4), noise = 0,
+        )
+    }
 }
 
 /**

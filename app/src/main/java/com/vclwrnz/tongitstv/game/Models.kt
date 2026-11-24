@@ -283,7 +283,7 @@ enum class Phase { DRAW, ACT, GAME_OVER }
 enum class ResultKind { TONGITS, FIGHT, FIGHT_ALL_FOLDED, STOCK_EMPTY }
 
 /** [fighters] = everyone who actually fought (the caller plus the challengers); empty unless the round ended in a real FIGHT. */
-data class GameResult(val winner: Int, val kind: ResultKind, val points: List<Int>, val fighters: List<Int> = emptyList())
+data class GameResult(val winner: Int, val kind: ResultKind, val points: List<Int>, val fighters: List<Int> = emptyList(), val burned: List<Int> = emptyList())
 
 sealed interface Action {
     object DrawStock : Action

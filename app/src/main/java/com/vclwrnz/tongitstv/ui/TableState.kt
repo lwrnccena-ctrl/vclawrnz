@@ -31,6 +31,14 @@ const val START_BALANCE = 100000
 /** When you can't cover the ante at the 100 bet, your chips refill to this. */
 const val REFILL_BALANCE = 1000
 const val DEFAULT_STAKE = 100
+/** Bets from this one up are hard tables: the casino regulars only, and sharper AI (AiStyles.hard). */
+const val HARD_FROM = 10000
+/** Burned (no meld when the deck ran out): you pay the round winner this many times the stake. */
+const val BURN_RATIO = 5
+/** The characters who sit at hard tables. */
+val HARD_NAMES = listOf("Vic", "Dante", "Tonyo", "Lea")
+fun isHardBet(stake: Int): Boolean = stake >= HARD_FROM
+fun hardRoster(): List<Persona> = ROSTER.filter { it.name in HARD_NAMES }
 
 /**
  * The bet follows your balance automatically: every player puts the stake into the bet and into the Hitter's Pot each
@@ -492,7 +500,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("tongits", Context.MODE_PRIVATE)
     private val players = listOf(PlayerState("You", true), PlayerState("Opponent 1"), PlayerState("Opponent 2"))
     private var engine = TongitsEngine(players)
-    private var controller = GameController(engine, TongitsTableUi(state, ::settle, ::willPayout), viewModelScope, humanIndex = 0, styleOf = { seat -> AiStyles.of(state.cast[seat].name) })
+    private var controller = GameController(engine, TongitsTableUi(state, ::settle, ::willPayout), viewModelScope, humanIndex = 0, styleOf = { seat -> if (isHardBet(state.stake)) AiStyles.hard(state.cast[seat].name) else AiStyles.of(state.cast[seat].name) })
     private var dealer = 0   // you start the first round
 
     /** null = the main page (pick a mode); otherwise the mode being played. */
@@ -532,11 +540,11 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         state.stake = if (state.chips >= needFor(chosenStake)) chosenStake else stakeFor(state.chips)
         mode = m
         engine = TongitsEngine(players, jokers = m.jokers)
-        controller = GameController(engine, TongitsTableUi(state, ::settle, ::willPayout), viewModelScope, humanIndex = 0, styleOf = { seat -> AiStyles.of(state.cast[seat].name) })
+        controller = GameController(engine, TongitsTableUi(state, ::settle, ::willPayout), viewModelScope, humanIndex = 0, styleOf = { seat -> if (isHardBet(state.stake)) AiStyles.hard(state.cast[seat].name) else AiStyles.of(state.cast[seat].name) })
         state.deckSize = if (m.jokers) 54 else 52
         // The two opponents picked on the bet screen sit down.
         val picked = opponents.mapNotNull { n -> ROSTER.firstOrNull { it.name == n } }.distinct().take(2)
-            .takeIf { it.size == 2 } ?: ROSTER.shuffled().take(2)
+            .takeIf { it.size == 2 } ?: (if (isHardBet(state.stake)) hardRoster() else ROSTER).shuffled().take(2)
         state.cast = listOf(YOU) + picked
         prefs.edit().putString("last_cast", picked.joinToString(",") { it.name }).apply()
         state.sessionStart = listOf(state.chips, oppStartFor(state.stake), oppStartFor(state.stake))
@@ -556,7 +564,8 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     fun changeTable() {
         val sitting = state.names.drop(1)
         val last = (prefs.getString("last_cast", "") ?: "").split(",")
-        val pool = ROSTER.filter { it.name !in sitting && it.name !in last }.ifEmpty { ROSTER.filter { it.name !in sitting } }
+        val base = if (isHardBet(state.stake)) hardRoster() else ROSTER
+        val pool = base.filter { it.name !in sitting && it.name !in last }.ifEmpty { base.filter { it.name !in sitting } }
         val picked = pool.shuffled().take(2)
         state.cast = listOf(YOU) + picked
         prefs.edit().putString("last_cast", picked.joinToString(",") { it.name }).apply()
@@ -654,6 +663,14 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (state.chips < 0) state.chips = 0
         for (p in 1..2) if (state.oppChips[p] < 0) state.oppChips[p] = 0
+        // Burned (no meld when the deck ran out): each one pays the round winner BURN_RATIO x the stake, up to what they hold.
+        for (p in r.burned) {
+            val pay = minOf(state.stake * BURN_RATIO, if (p == state.human) state.chips else state.oppChips[p])
+            if (p == state.human) { state.chips -= pay; state.delta -= pay } else state.oppChips[p] -= pay
+            if (r.winner == state.human) { state.chips += pay; state.delta += pay } else state.oppChips[r.winner] += pay
+            state.seatDelta[p] -= pay
+            state.seatDelta[r.winner] += pay
+        }
         prefs.edit().putInt("bank", state.chips).putInt(key("pot_carry"), state.potCarry)
             .putInt(key("hitter"), state.hitter).putInt(key("hits"), state.hits).apply()
     }
@@ -667,7 +684,8 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         val notes = mutableListOf<String>()
         for (p in 1..2) {
             if (state.oppChips[p] >= state.stake * 2) continue
-            val next = ROSTER.filter { r -> cast.none { it.name == r.name } }.randomOrNull() ?: continue   // nobody free: old refill applies
+            val pool = if (isHardBet(state.stake)) hardRoster() else ROSTER
+            val next = pool.filter { r -> cast.none { it.name == r.name } }.randomOrNull() ?: continue   // nobody free: old refill applies
             notes += "${cast[p].name} is out of chips, ${next.name} sits down"
             cast[p] = next
             state.oppChips[p] = oppStartFor(state.stake)

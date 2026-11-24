@@ -166,6 +166,7 @@ fun BetScreen(
     fun toggle(name: String) {
         when {
             name in opponents -> opponents.remove(name)
+            isHardBet(chosen) && name !in HARD_NAMES -> say("Only the casino regulars sit at the ${betMoney(chosen)} bet")
             opponents.size < 2 -> opponents.add(name)
             else -> say("Only 2 opponents can sit down")
         }
@@ -198,7 +199,13 @@ fun BetScreen(
             STAKE_TIERS.forEachIndexed { i, (need, amount) ->
                 BetCard(
                     x = 20f + i * 316f, amount = amount, need = need, locked = balance < need, selected = amount == chosen,
-                ) { if (balance >= need) chosen = amount else say("Needs a balance of ${betMoney(need)} to play the ${betMoney(amount)} bet") }
+                    hard = isHardBet(amount),
+                ) {
+                    if (balance >= need) {
+                        chosen = amount
+                        if (isHardBet(amount)) opponents.removeAll { it !in HARD_NAMES }
+                    } else say("Needs a balance of ${betMoney(need)} to play the ${betMoney(amount)} bet")
+                }
             }
 
             Txt("CHOOSE YOUR OPPONENTS", 48f, Cream, FontWeight.Black, spacing = 2f, center = true, modifier = at(0f, 626f, 1920f))
@@ -210,7 +217,7 @@ fun BetScreen(
                 PickTile(x = 60f + i * 140f, name = p.name, persona = p, selected = p.name in opponents, focusRequester = if (i == 0) firstTile else null) { toggle(p.name) }
             }
             PickTile(x = 60f + ROSTER.size * 140f, name = "RANDOM", persona = null, selected = false) {
-                opponents.clear(); opponents.addAll(randomPair(lastCast))
+                opponents.clear(); opponents.addAll(randomPair(lastCast, if (isHardBet(chosen)) HARD_NAMES else ROSTER.map { it.name }))
             }
 
             Txt("D-pad: choose  ·  OK: select  ·  Back: main page", 24f, Cream, FontWeight.Medium, modifier = at(60f, 1018f))
@@ -222,9 +229,9 @@ fun BetScreen(
 }
 
 /** Two opponents from the roster, leaving out the pair who sat down last time when there are enough others. */
-private fun randomPair(exclude: List<String>): List<String> {
-    val fresh = ROSTER.map { it.name }.filter { it !in exclude }.shuffled()
-    return if (fresh.size >= 2) fresh.take(2) else ROSTER.map { it.name }.shuffled().take(2)
+private fun randomPair(exclude: List<String>, from: List<String>): List<String> {
+    val fresh = from.filter { it !in exclude }.shuffled()
+    return if (fresh.size >= 2) fresh.take(2) else from.shuffled().take(2)
 }
 
 private val BetPickFill = Color(0xFF3A2A0E)
@@ -234,7 +241,7 @@ private const val BET_CARD_W = 300f
 
 /** One bet. Every bet is shown; the ones your balance can't reach are dimmed and say what balance they need. */
 @Composable
-private fun BetCard(x: Float, amount: Int, need: Int, locked: Boolean, selected: Boolean, onPick: () -> Unit) {
+private fun BetCard(x: Float, amount: Int, need: Int, locked: Boolean, selected: Boolean, hard: Boolean, onPick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(22.dp)
     Box(
@@ -250,6 +257,7 @@ private fun BetCard(x: Float, amount: Int, need: Int, locked: Boolean, selected:
         Txt("Winner takes ${betMoney(amount * 3)}", 22f, Cream, FontWeight.Bold, center = true, modifier = at(0f, 158f, BET_CARD_W))
         if (locked) Txt("LOCKED · needs ${betMoney(need)}", 20f, Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(0f, 208f, BET_CARD_W))
         else if (selected) Txt("SELECTED", 22f, Gold, FontWeight.Black, center = true, modifier = at(0f, 208f, BET_CARD_W))
+        if (hard) Txt("HARD", 20f, Color(0xFFE57373), FontWeight.Black, modifier = at(14f, 12f, 120f))
         if (selected && !locked) CheckBadge(at(BET_CARD_W - 44f, 10f, 34f, 34f))
     }
 }
