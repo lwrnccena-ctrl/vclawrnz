@@ -30,6 +30,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -40,6 +43,8 @@ import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -205,8 +210,8 @@ private fun TvButton(
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
     Box(
-        modifier.alpha(if (enabled) 1f else 0.4f).clip(shape)
-            .background(if (active) Gold else (bg ?: Color(0xFF2A2A2A)))
+        modifier.alpha(if (enabled) 1f else 0.4f).slab(14.dp, if (active) Color(0xFF8A6418) else Color(0xFF111111), 6.dp).clip(shape)
+            .background(if (active) Gold else (bg ?: Color(0xFF2A2A2A))).raised(shape)
             .border(if (focused) 5.dp else 3.dp, if (focused) Color.White else (rim ?: Color(0xFF7A6A3A)), shape)
             .then(if (focusable) Modifier else Modifier.focusProperties { canFocus = false })
             .onFocusChanged { focused = it.isFocused }
@@ -224,6 +229,22 @@ private val SheenRim = Brush.verticalGradient(listOf(Color(0x99FFFFFF), Color(0x
 internal fun Modifier.frosted(shape: androidx.compose.ui.graphics.Shape, tint: Color = Color(0x99150A24)): Modifier =
     this.background(tint, shape).background(SheenFill, shape).border(1.5.dp, SheenRim, shape)
 
+/**
+ * A raised slab: a soft cast shadow and a darker "side" drawn just below the element, so it looks like a thick piece
+ * standing on the table. Two plain rectangles per element, no blur and no offscreen layer. Apply BEFORE clip/background.
+ */
+internal fun Modifier.slab(corner: Dp, edge: Color, depth: Dp = 6.dp): Modifier = this.drawBehind {
+    val r = CornerRadius(corner.toPx().coerceAtMost(size.minDimension / 2f))
+    val d = depth.toPx()
+    drawRoundRect(Color(0x59000000), Offset(d * 0.6f, d * 1.8f), size, r)   // cast shadow
+    drawRoundRect(edge, Offset(0f, d), size, r)                              // the slab's side
+}
+
+/** Glossy top and bevelled rim: lit from above, shaded below. One gradient fill and one gradient border. */
+internal fun Modifier.raised(shape: androidx.compose.ui.graphics.Shape): Modifier =
+    this.background(Brush.verticalGradient(listOf(Color(0x38FFFFFF), Color(0x00FFFFFF), Color(0x40000000))), shape)
+        .border(1.5.dp, Brush.verticalGradient(listOf(Color(0x99FFFFFF), Color(0x11FFFFFF), Color(0x66000000))), shape)
+
 // ---------------------------------------------------------------- table
 
 private val Bronze = Color(0xFF8A5A2B)
@@ -235,7 +256,7 @@ internal val Wine = Color(0xFF12071D)
 private fun Frame(x: Float, y: Float, w: Float, h: Float, content: @Composable BoxScope.() -> Unit = {}) {
     val shape = RoundedCornerShape(12.dp)
     Box(
-        at(x, y, w, h).frosted(shape, Color(0xAA150A10)).border(3.dp, Bronze.copy(alpha = 0.85f), shape).padding(5.dp)
+        at(x, y, w, h).slab(12.dp, Color(0xFF2A1708), 8.dp).frosted(shape, Color(0xAA150A10)).raised(shape).border(3.dp, Bronze.copy(alpha = 0.85f), shape).padding(5.dp)
             .border(2.dp, Gold.copy(alpha = 0.8f), RoundedCornerShape(9.dp)),
         content = content,
     )
@@ -262,6 +283,49 @@ private fun StitchEdge() {
     }
 }
 
+/**
+ * A small tileable weave texture, painted once into a bitmap (no image file) and repeated over the felt, the velvet and the bars.
+ * It is one textured fill per panel, with no blur and no offscreen layers, so even a weak TV GPU handles it.
+ */
+private val WeaveBitmap: ImageBitmap by lazy {
+    val n = 128
+    val px = IntArray(n * n)
+    val rnd = java.util.Random(7)
+    for (y in 0 until n) for (x in 0 until n) {
+        val weave = if ((((x shr 1) + (y shr 1)) and 1) == 0) 5f else -5f          // fine criss-cross threads
+        val v = weave + (rnd.nextGaussian() * 9.0).toFloat()                        // fibres
+        val a = kotlin.math.min(34f, kotlin.math.abs(v) * 1.6f).toInt()
+        px[y * n + x] = if (v > 0) android.graphics.Color.argb(a, 255, 255, 255) else android.graphics.Color.argb(a, 0, 0, 0)
+    }
+    android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+private val WeaveTexture: Brush by lazy { ShaderBrush(ImageShader(WeaveBitmap, TileMode.Repeated, TileMode.Repeated)) }
+
+/**
+ * Static lighting drawn in one pass. The red lane and the green felt are ONE table, so the light treats them as one flat
+ * surface: only its outer edges are shaded (under the opponents' bar and above the rail), and a wooden rail runs above your bar.
+ * Spans past both sides of the design; popups hide the outer parts.
+ */
+@Composable
+private fun TableLight(overlay: Boolean) {
+    Canvas(at(-1400f, 0f, 4720f, 1080f)) {
+        val k = size.width / 4720f
+        fun px(v: Float) = (v + 1400f) * k
+        fun py(v: Float) = v * k
+        val w = size.width
+        clipRect(if (overlay) px(0f) else 0f, 0f, if (overlay) px(1920f) else w, size.height) {
+            // Top edge of the table, under the opponents' bar.
+            drawRect(Brush.verticalGradient(listOf(Color(0x80000000), Color.Transparent), startY = py(230f), endY = py(290f)), Offset(0f, py(230f)), Size(w, py(60f)))
+            // Bottom edge of the table, above the rail.
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0x80000000)), startY = py(915f), endY = py(975f)), Offset(0f, py(915f)), Size(w, py(60f)))
+            // Wooden rail above your bar: body, lit top edge, dark bottom edge.
+            drawRect(Color(0xFF3A2012), Offset(0f, py(975f)), Size(w, py(14f)))
+            drawRect(Color(0xFF9A6A3C), Offset(0f, py(975f)), Size(w, py(3f)))
+            drawRect(Color(0xFF24120A), Offset(0f, py(986f)), Size(w, py(3f)))
+        }
+    }
+}
+
 @Composable
 private fun Backdrop(s: TableState, mode: GameMode?) {
     val edge = Color(0xFF4A1A28)
@@ -280,21 +344,28 @@ private fun Backdrop(s: TableState, mode: GameMode?) {
     sides(230f, 360f, Brush.verticalGradient(
         0f to Color(0xFF2A0508), 0.30f to Color(0xFF6E0B15), 0.59f to Color(0xFFD2171F), 0.88f to Color(0xFF6E0B15), 1f to Color(0xFF2A0508),
     ))
-    sides(590f, 385f, SolidColor(Color(0xFF07140D)))   // the felt's gradient ends in this colour at its edges
+    sides(590f, 385f, Brush.verticalGradient(listOf(Color(0xFF123D28), Color(0xFF0C2A1B))))   // same as the felt
     sides(975f, 105f, SolidColor(Color(0xFF12060A)))
     sides(226f, 4f, SolidColor(edge))
     sides(588f, 4f, SolidColor(edge))
+    sides(0f, 230f, WeaveTexture, 0.6f)
+    sides(230f, 360f, WeaveTexture, 0.8f)
+    sides(590f, 385f, WeaveTexture)
     // Full-width bands: opponents' bar, a dim lane for melds, the crimson spotlight, a dim lane, the green table, your bar.
     Panel(0f, 0f, 1920f, 230f, SolidColor(Color(0xFF14080D)))
     // The whole middle area (meld lanes + deck lane) is one vertical gradient: dark red -> bright red -> dark red.
     Panel(0f, 230f, 1920f, 360f, Brush.verticalGradient(
         0f to Color(0xFF2A0508), 0.30f to Color(0xFF6E0B15), 0.59f to Color(0xFFD2171F), 0.88f to Color(0xFF6E0B15), 1f to Color(0xFF2A0508),
     ))
-    Panel(0f, 590f, 1920f, 385f, Brush.radialGradient(listOf(Color(0xFF16452D), Color(0xFF07140D))))
+    Panel(0f, 590f, 1920f, 385f, Brush.verticalGradient(listOf(Color(0xFF123D28), Color(0xFF0C2A1B))))
+    Panel(0f, 0f, 1920f, 230f, WeaveTexture, a = 0.6f)
+    Panel(0f, 230f, 1920f, 360f, WeaveTexture, a = 0.8f)
+    Panel(0f, 590f, 1920f, 385f, WeaveTexture)
     StitchEdge()
     Panel(0f, 975f, 1920f, 105f, SolidColor(Color(0xFF12060A)))
     Panel(0f, 226f, 1920f, 4f, SolidColor(edge))
     Panel(0f, 588f, 1920f, 4f, SolidColor(edge))
+    TableLight(overlay)
 
     // The casino name, faint, behind your cards.
     Box(at(0f, 640f, 1690f, 120f).alpha(0.08f), contentAlignment = Alignment.Center) {
@@ -372,8 +443,10 @@ private fun Shield(s: TableState, mode: GameMode?) {
                 quadraticBezierTo(360f * k, 165f * k, 180f * k, 210f * k)
                 quadraticBezierTo(0f, 165f * k, 0f, 110f * k); close()
             }
+            translate(8f * k, 10f * k) { drawPath(outer, Color(0x66000000)) }   // cast shadow
             drawPath(outer, Color(0xFF1D1018))
             drawPath(outer, Bronze, style = Stroke(8f * k))
+            drawLine(Color(0x55FFFFFF), Offset(14f * k, 4f * k), Offset(346f * k, 4f * k), 3f * k)   // lit top edge
             val inner = Path().apply {
                 moveTo(12f * k, 10f * k); lineTo(348f * k, 10f * k); lineTo(348f * k, 108f * k)
                 quadraticBezierTo(348f * k, 156f * k, 180f * k, 198f * k)
@@ -453,7 +526,7 @@ private fun Bubble(s: TableState, p: Int, x: Float, left: Boolean) {
 @Composable
 private fun Avatar(s: TableState, p: Int, x: Float, left: Boolean, glow: Float) {
     val c = s.cast[p]
-    Box(at(x - 5f, 67f, 120f, 120f).border(5.dp, Color(0xFF2D5BD6)))
+    Box(at(x - 5f, 67f, 120f, 120f).slab(0.dp, Color(0xFF14233F), 7.dp).border(5.dp, Color(0xFF2D5BD6)))
     Box(at(x, 72f, 110f, 110f).border((3 + 3 * glow).dp, Gold)) { Portrait(c, Modifier.fillMaxSize()) }
     Txt(c.name, 30f, Gold, center = true, modifier = at(x - 15f, 190f, 140f))
     if (left) {
@@ -502,13 +575,13 @@ private fun Hud(vm: TableViewModel, onQuit: () -> Unit) {
     Frame(1690f, 620f, 140f, 340f)
     Txt("HAND’S", 19f, Cream, center = true, modifier = at(1690f, 636f, 140f))
     Txt("VALUE", 19f, Cream, center = true, modifier = at(1690f, 658f, 140f))
-    Box(at(1722f, 690f, 76f, 76f).clip(CircleShape).background(Wine).border(5.dp, Gold, CircleShape), contentAlignment = Alignment.Center) {
+    Box(at(1722f, 690f, 76f, 76f).slab(40.dp, Color(0xFF8A6418), 5.dp).clip(CircleShape).background(Wine).border(5.dp, Gold, CircleShape), contentAlignment = Alignment.Center) {
         Txt("$value", if (value >= 100) 30f else 38f, Cream, FontWeight.Black)
     }
     Txt("SORT · 1", 24f, Cream, center = true, modifier = at(1690f, 786f, 140f))
     val sortShape = RoundedCornerShape(12.dp)
     Box(
-        at(1708f, 824f, 104f, 100f).clip(sortShape).background(Color(0xFF1B0B10)).border(3.dp, Gold, sortShape)
+        at(1708f, 824f, 104f, 100f).slab(12.dp, Color(0xFF8A6418), 6.dp).clip(sortShape).background(Color(0xFF1B0B10)).raised(sortShape).border(3.dp, Gold, sortShape)
             .focusProperties { canFocus = false }
             .clickable {
                 SoundFx.click()
@@ -524,7 +597,7 @@ private fun Hud(vm: TableViewModel, onQuit: () -> Unit) {
     }
 
     // Bottom bar: you, your chips, and the number-key buttons (keys unchanged).
-    Box(at(90f, 982f, 94f, 94f).border(4.dp, Gold)) { Portrait(s.cast[s.human], Modifier.fillMaxSize()) }
+    Box(at(90f, 982f, 94f, 94f).slab(0.dp, Color(0xFF8A6418), 5.dp).border(4.dp, Gold)) { Portrait(s.cast[s.human], Modifier.fillMaxSize()) }
     Txt("YOU", 24f, Gold, modifier = at(200f, 1040f))
     Row(at(262f, 1004f, 540f, 70f), verticalAlignment = Alignment.CenterVertically) {
         ChipIcon(38.dp)
@@ -546,7 +619,7 @@ private fun KeyButton(key: String, label: String, modifier: Modifier, enabled: B
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(30.dp)
     Row(
-        modifier.alpha(if (enabled) 1f else 0.4f).clip(shape).frosted(shape, Color(0xB32B1744))
+        modifier.alpha(if (enabled) 1f else 0.4f).slab(30.dp, Color(0xFF160B2A), 6.dp).clip(shape).frosted(shape, Color(0xB32B1744)).raised(shape)
             .border(if (focused) 5.dp else 2.dp, if (focused) Color.White else Gold, shape)
             .focusProperties { canFocus = false }   // D-pad stays on the cards; these work by touch and the number keys
             .onFocusChanged { focused = it.isFocused }
@@ -575,7 +648,14 @@ private fun StockPile(count: Int, enabled: Boolean, dealing: Boolean, onClick: (
             .onFocusChanged { focused = it.isFocused }
             .clickable(enabled = enabled) { SoundFx.click(); onClick() },
     ) {
-        Box(Modifier.fillMaxSize().graphicsLayer { scaleX = grow; scaleY = grow }) { CardBack(STOCK_W) }
+        Box(Modifier.fillMaxSize().graphicsLayer { scaleX = grow; scaleY = grow }) {
+            // The deck's thickness: a couple of card edges peeking out below the top card (fewer as it runs out).
+            val edges = if (count > 20) 3 else if (count > 6) 2 else if (count > 0) 1 else 0
+            for (i in edges downTo 1) {
+                Box(Modifier.offset(0.dp, (i * 3).dp).fillMaxSize().clip(RoundedCornerShape((STOCK_W * .09f).dp)).background(if (i % 2 == 0) Color(0xFF5A100C) else Color(0xFFCFC6AE)))
+            }
+            CardBack(STOCK_W)
+        }
         Box(
             Modifier.align(Alignment.Center).size(54.dp)
                 .clip(CircleShape).background(Gold).border(4.dp, Wine, CircleShape),
@@ -762,6 +842,12 @@ internal fun CardFace(card: Card, w: Float, tint: Boolean, highlight: Boolean, c
             .background(if (pink) Color(0xFFF2A9F0) else if (chow) Color(0xFF9EDBFF) else if (tint) Color(0xFFBFE8B0) else if (gray) Color(0xFFD3D3D3) else Color(0xFFFBF7EE))
             .then(if (highlight) Modifier.border(4.dp, Gold, shape) else Modifier)
     ) {
+        // Printed-card sheen and a thin dark edge: one gradient fill, so it stays cheap with a full hand on screen.
+        Box(
+            Modifier.fillMaxSize()
+                .background(Brush.verticalGradient(0f to Color(0x30FFFFFF), 0.5f to Color.Transparent, 1f to Color(0x14000000)))
+                .border(1.dp, Color(0x22000000), shape)
+        )
         if (card.isJoker) {
             // Corner: a star, then JOKER spelled downward - or, once it is laid in a meld, the card it stands for.
             Canvas(Modifier.offset((w * .09f).dp, (w * .06f).dp).size((w * .2f).dp)) { drawStar(ink) }
@@ -865,7 +951,7 @@ private fun CardBack(w: Float) {
 @Composable
 private fun ChipIcon(size: Dp) {
     Box(
-        Modifier.size(size).clip(CircleShape).background(Gold)
+        Modifier.size(size).slab(size, Color(0xFF8A6418), 3.dp).clip(CircleShape).background(Gold)
             .border(size * 0.1f, Color(0xFFB8860B), CircleShape)
             .padding(size * 0.22f).border(2.dp, Color(0xFFFFF3C4), CircleShape)
     )
