@@ -12,14 +12,48 @@ android {
         applicationId = "com.vclwrnz.tongitstv"
         minSdk = 24
         targetSdk = 34
-        versionCode = 9
-        versionName = "0.9"
+        versionCode = 10
+        versionName = "1.0"
+    }
+
+    // 1. Differentiate Mobile vs. Lightweight Android TV
+    flavorDimensions += "device"
+    productFlavors {
+        create("mobile") {
+            dimension = "device"
+            buildConfigField("boolean", "IS_TV", "false")
+        }
+        create("tv") {
+            dimension = "device"
+            buildConfigField("boolean", "IS_TV", "true")
+            // Exclude ultra-dense phone-only assets (xxxhdpi) on TV to save APK & RAM size
+            resourceConfigurations += listOf("en", "xhdpi", "tvdpi", "hdpi")
+        }
+    }
+
+    // 2. Split by CPU Architecture
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = true
+        }
+    }
+
+    // 3. Clean file naming
+    applicationVariants.all {
+        val variant = this
+        variant.outputs
+            .map { it as com.android.build.gradle.internal.api.BaseVariantOutputImpl }
+            .forEach { output ->
+                val abi = output.getFilter(com.android.build.OutputFile.ABI) ?: "universal"
+                output.outputFileName = "TongitsTV-v${variant.versionName}-${variant.flavorName}-${abi}.apk"
+            }
     }
 
     signingConfigs {
         create("release") {
-            // Filled in only when the CI workflow has decoded the keystore secret (see build.yml).
-            // Without it (for example a local build), release falls back to the debug key.
             val ksPath = System.getenv("KEYSTORE_PATH")
             if (ksPath != null) {
                 storeFile = file(ksPath)
@@ -32,7 +66,13 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Shrinks code & removes unused resources for a much lighter APK
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             signingConfig = if (System.getenv("KEYSTORE_PATH") != null) {
                 signingConfigs.getByName("release")
             } else {
@@ -40,13 +80,17 @@ android {
             }
         }
     }
+
     lint { checkReleaseBuilds = false }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true // Enables BuildConfig.IS_TV in Kotlin
+    }
 }
 
 dependencies {
