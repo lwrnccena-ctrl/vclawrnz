@@ -517,6 +517,16 @@ internal fun rememberJollyFont(): FontFamily {
     }
 }
 
+/** The font for the FIGHT / FOLD labels: app/src/main/assets/fonts/milkyway.ttf (Milkyway DEMO); a heavy system font if it is missing. */
+@Composable
+internal fun rememberMilkyFont(): FontFamily {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    return remember {
+        try { FontFamily(android.graphics.Typeface.createFromAsset(ctx.assets, "fonts/milkyway.ttf")) }
+        catch (_: Exception) { FontFamily(android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.NORMAL)) }
+    }
+}
+
 /** What an opponent says, e.g. "Sapaw! 😈": plain text (no bubble), a random bright color with a white sticker outline, that pops in and fades by itself. */
 @Composable
 private fun Bubble(s: TableState, p: Int, x: Float, left: Boolean) {
@@ -550,7 +560,12 @@ private fun Avatar(s: TableState, p: Int, x: Float, left: Boolean, glow: Float) 
     Box(at(x, 72f, 110f, 110f).border((3 + 3 * glow).dp, Gold)) { Portrait(c, Modifier.fillMaxSize()) }
     Txt(c.name, 30f, Gold, center = true, modifier = at(x - 15f, 190f, 140f))
     // What this opponent did in the current fight, under their name.
-    s.stance[p]?.let { Txt(it, 22f, if (it == "FOLD") Color(0xFF9AA3B5) else Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(x - 15f, 224f, 140f)) }
+    val milky = rememberMilkyFont()
+    s.stance[p]?.let { st ->
+        val label = if (st == "FOLD") "🏳️ FOLD" else "⚔️ FIGHT"
+        val col = if (st == "FOLD") Color(0xFF9AA3B5) else Color(0xFFE57373)
+        BasicText(label, at(x - 15f, 222f, 140f), style = TextStyle(color = col, fontSize = 24.sp, fontFamily = milky, textAlign = TextAlign.Center))
+    }
     if (left) {
         Row(at(232f, 66f, 300f, 44f), verticalAlignment = Alignment.CenterVertically) {
             ChipIcon(30.dp); Spacer(Modifier.width(10.dp)); Txt(fmt(s.oppChips[p]), 32f, Gold)
@@ -792,6 +807,15 @@ private fun FxView(f: Fx, s: TableState) {
 // ---------------------------------------------------------------- cards
 
 /** One animated card: arcs to its slot, resizes, rotates and flips. */
+/** True while a card of [side] width at [p] still sits over the deck, so its outline stays off until it has left it. */
+private fun overlapsDeck(p: Offset, side: Float): Boolean {
+    val cx = STOCK_POS.x + STOCK_W / 2f
+    val cy = STOCK_POS.y + STOCK_W * 1.4f / 2f
+    val hw = STOCK_W * DEAL_DECK_SCALE / 2f
+    val hh = STOCK_W * 1.4f * DEAL_DECK_SCALE / 2f
+    return p.x < cx + hw && p.x + side > cx - hw && p.y < cy + hh && p.y + side * 1.4f > cy - hh
+}
+
 @Composable
 private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -> Unit)?, focusRequester: FocusRequester? = null, chow: Boolean = false, standsAs: Card? = null, onKey: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null) {
     val density = LocalDensity.current.density
@@ -854,7 +878,7 @@ private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         if (ry <= 90f) CardFace(sp.card, w.value, slot.tint, selected || focused, chow, slot.gray, standsAs, slot.pink)
-        else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(w.value, rimOn = { !sp.deal || t.value >= 0.5f }) }   // a dealt card shows its outline only once it has left the deck
+        else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(w.value, rimOn = { !overlapsDeck(pos(), w.value) }) }   // a dealt card shows its outline only once it has left the deck
     }
 }
 
