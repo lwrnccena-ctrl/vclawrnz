@@ -111,7 +111,8 @@ const val VIEW_PILE_MAX = 640f
 const val VIEW_DUMP_Y = 402f
 const val VIEW_DECK_Y = 506f
 
-val MELD_ORIGIN = listOf(Offset(56f, 384f), Offset(56f, 256f), Offset(1170f, 256f))
+// Your melds sit 26 above the bottom of the red table, like the opponents' melds sit 26 below its top.
+val MELD_ORIGIN = listOf(Offset(56f, 446f), Offset(56f, 256f), Offset(1170f, 256f))
 
 private val byRank = compareBy<Card>({ it.rank.order }, { it.suit.ordinal })
 private val bySuit = compareBy<Card>({ it.suit.ordinal }, { it.rank.order })

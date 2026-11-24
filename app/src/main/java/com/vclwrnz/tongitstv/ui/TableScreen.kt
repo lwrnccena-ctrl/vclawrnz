@@ -421,12 +421,11 @@ internal fun PotPanel(s: TableState) {
     Box(at(1508f, 450f)) { ChipIcon(34.dp, ChipBlack) }
     Box(at(1494f, 420f)) { ChipIcon(34.dp) }
     Txt("HITTER’S POT", 26f, Cream, FontWeight.Black, serif = true, center = true, modifier = at(1560f, 396f, 260f))
-    Row(at(1560f, 440f, 260f, 52f), Arrangement.End, Alignment.CenterVertically) {
+    // The pot number sits centred under HITTER'S POT, with its chip on the left.
+    Row(at(1560f, 440f, 260f, 52f), Arrangement.Center, Alignment.CenterVertically) {
         ChipIcon(30.dp)
         Spacer(Modifier.width(10.dp))
-        Box(Modifier.width(215.dp), contentAlignment = Alignment.CenterEnd) {
-            Txt("${s.pot}", if (s.pot >= 10000000) 34f else 44f, Gold, FontWeight.Black)
-        }
+        Txt("${s.pot}", if (s.pot >= 10000000) 34f else 44f, Gold, FontWeight.Black)
     }
     Txt("Hits: ${s.hits}", 18f, Color(0xFFCDB8E8), FontWeight.Medium, modifier = at(1680f, 430f))
 
@@ -436,10 +435,10 @@ internal fun PotPanel(s: TableState) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Txt("BET", 24f, Gold, FontWeight.Black, serif = true)
-        Spacer(Modifier.weight(1f))
-        ChipIcon(28.dp)
-        Spacer(Modifier.width(10.dp))
-        Box(Modifier.width(170.dp), contentAlignment = Alignment.CenterEnd) {
+        // The bet number and its chip are centred in the bar, the chip on the left.
+        Row(Modifier.weight(1f), Arrangement.Center, Alignment.CenterVertically) {
+            ChipIcon(28.dp)
+            Spacer(Modifier.width(10.dp))
             Txt("${s.bet}", 38f, Cream, FontWeight.Black)
         }
     }
@@ -667,7 +666,7 @@ private fun StockPile(count: Int, enabled: Boolean, dealing: Boolean, onClick: (
             for (i in edges downTo 1) {
                 Box(Modifier.offset(0.dp, (i * 3).dp).fillMaxSize().clip(RoundedCornerShape((STOCK_W * .09f).dp)).background(if (i % 2 == 0) Color(0xFF5A100C) else Color(0xFFCFC6AE)))
             }
-            CardBack(STOCK_W)
+            CardBack(STOCK_W, rim = !dealing)   // no white outline on the deck while cards are dealt out of it
         }
         Box(
             Modifier.align(Alignment.Center).size(54.dp)
@@ -700,6 +699,7 @@ private fun DiscardPile(s: TableState) {
 @Composable
 private fun Banner(s: TableState) {
     val b = s.banner ?: return
+    if (!s.hintsVisible && b.startsWith("YOUR TURN")) return   // after your first 10 rounds the turn prompt goes away
     // Right beside the deck and the dump pile, in the gap before the Hitter's Pot; long messages wrap onto a few lines.
     Box(Modifier.zIndex(200f).offset(1132.dp, 380.dp).width(216.dp), contentAlignment = Alignment.CenterStart) {
         Box(
@@ -841,7 +841,7 @@ private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         if (ry <= 90f) CardFace(sp.card, w.value, slot.tint, selected || focused, chow, slot.gray, standsAs, slot.pink)
-        else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(w.value) }
+        else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(w.value, rim = !sp.deal) }
     }
 }
 
@@ -945,7 +945,7 @@ private fun DrawScope.drawFigure(ink: Color) {
 }
 
 @Composable
-private fun CardBack(w: Float) {
+private fun CardBack(w: Float, rim: Boolean = true) {
     val shape = RoundedCornerShape((w * .09f).dp)
     Box(
         Modifier.fillMaxSize().shadow(4.dp, shape).clip(shape)
@@ -955,7 +955,7 @@ private fun CardBack(w: Float) {
                     start = Offset.Zero, end = Offset(24f, 24f), tileMode = TileMode.Repeated,
                 )
             )
-            .border((w * .035f).coerceAtLeast(2f).dp, Color(0xFFFBF7EE), shape)
+            .then(if (rim) Modifier.border((w * .035f).coerceAtLeast(2f).dp, Color(0xFFFBF7EE), shape) else Modifier)
     )
 }
 

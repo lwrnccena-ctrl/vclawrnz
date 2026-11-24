@@ -52,91 +52,91 @@ val ROSTER = listOf(
 enum class Say { TAKE, TAKE_YOURS, MELD, SAPAW, SAPAWED, FIGHT, WIN, LOSE, QUIP }
 
 private val baseLines = mapOf(
-    Say.TAKE to listOf("Akin 'to! 😏", "Salamat sa dump! 😋", "Salamat, ha! 😎"),
-    Say.MELD to listOf("Meld! 🔥", "Ayan, baba! 😎", "Tingnan mo 'to! ✨"),
-    Say.SAPAW to listOf("Sapaw! 😈", "Dagdag lang! 😜", "Sakto! 👌"),
-    Say.SAPAWED to listOf("Hala, nasapaw! 😅", "Aray ko! 🙈", "Sapaw ka, ha! 😤"),
-    Say.FIGHT to listOf("LABAN! 💪", "Laban tayo! 😤", "Kaya mo 'to? 😏"),
-    Say.WIN to listOf("Panalo! 🎉", "Ako na naman! 😎", "Ang dali lang! 🏆"),
-    Say.LOSE to listOf("Aray! 😭", "Sayang! 😩", "Bawi ako sa susunod! 😤"),
-    Say.QUIP to listOf("Hmm... 🤔", "Ang hirap nito! 😅", "Sana swertihin! 🍀"),
+    Say.TAKE to listOf("Kuha ko 'to, ala eh! 😏", "Pasok sa akin 'to, ta! 😋", "Salamat sa dump, ha! 😎"),
+    Say.MELD to listOf("Ayan, nailatag ko na! 🔥", "Tingnan mo 'to, ta! ✨", "Ayos 'to, ala eh! 😎"),
+    Say.SAPAW to listOf("Sapaw! Dagdag 'to, eh! 😈", "Dagdag lang, ta! 😜", "Sakto, sapaw 'yan! 👌"),
+    Say.SAPAWED to listOf("Hala, nasapaw ako! 😅", "Aray ko, ala eh! 🙈", "Sapaw ka rin, ha! 😤"),
+    Say.FIGHT to listOf("LABAN! 💪", "Laban tayo, ta! 😤", "Kaya mo 'to, eh? 😏"),
+    Say.WIN to listOf("Panalo ako, ala eh! 🎉", "Ako na naman, ta! 😎", "Ang dali lang 'to! 🏆"),
+    Say.LOSE to listOf("Aray! Talo na naman! 😭", "Sayang, eh! 😩", "Bawi ako sa susunod, ta! 😤"),
+    Say.QUIP to listOf("Hmm... ano kaya 'to? 🤔", "Ang hirap nito, eh! 😅", "Sana swertihin ako, ta! 🍀"),
 )
 
 /** Non-family opponents use these instead: cheeky casino trash talk, not warm family chat. */
 private val rivalLines = mapOf(
-    Say.TAKE to listOf("Akin na 'to! 😏", "Salamat sa regalo! 🎁", "Dinump mo? Akin na! 🤑"),
-    Say.MELD to listOf("Cha-ching! 💰", "Ayan, nailatag na! 🃏", "Iyak ka na! 😎"),
-    Say.SAPAW to listOf("Libre lang 'to! 🏠", "Dagdag ko lang, ha! 😈", "Sapaw ka! 😜"),
-    Say.SAPAWED to listOf("Ang tapang mo, ha... 🧐", "Hindi 'yan maganda! 😒", "Tatandaan ko 'yan. 😠"),
-    Say.FIGHT to listOf("Ipakita mo ang kaya mo! 🥊", "Mag-fold ka na o harapin mo ako! 😤", "Taya na lahat! 🔥"),
-    Say.WIN to listOf("Bayad na! 💸", "Ang dali lang! 🥱", "Ako ang bahay, ako ang panalo. 🏆"),
-    Say.LOSE to listOf("Dinaya 'to! 🙄", "Swerte lang 'yan! 😒", "Sa susunod, akin ka na! 😤"),
-    Say.QUIP to listOf("Poker face muna. 😐", "Interesante... 🧐", "Swerte ka ba ngayon? 🍀"),
+    Say.TAKE to listOf("Akin na 'to, ala eh! 😏", "Salamat sa regalo, ta! 🎁", "Dinump mo? Akin 'yan! 🤑"),
+    Say.MELD to listOf("Cha-ching! 💰", "Ayan, nailatag na! 🃏", "Iyak ka na, ta! 😎"),
+    Say.SAPAW to listOf("Libre lang 'to, ta! 🏠", "Dagdag ko lang, ha! 😈", "Sapaw ka, ala eh! 😜"),
+    Say.SAPAWED to listOf("Ang tapang mo, ha... 🧐", "Hindi 'yan maganda, eh! 😒", "Tatandaan ko 'yan, ta. 😠"),
+    Say.FIGHT to listOf("Ipakita mo ang kaya mo, ta! 🥊", "Fold ka na o harapin mo ako! 😤", "Taya na lahat, ala eh! 🔥"),
+    Say.WIN to listOf("Bayad na, ta! 💸", "Ang dali lang, eh! 🥱", "Ako ang may bahay, ako ang panalo! 🏆"),
+    Say.LOSE to listOf("Dinaya 'to, ala eh! 🙄", "Swerte lang 'yan, ta! 😒", "Sa susunod, akin ka na! 😤"),
+    Say.QUIP to listOf("Poker face muna, ta. 😐", "Interesante... 🧐", "Swerte ka ba ngayon? 🍀"),
 )
 
 /** Each character adds a few lines in their own voice. */
 private val flavor: Map<String, Map<Say, List<String>>> = mapOf(
     "Merly" to mapOf(
-        Say.TAKE to listOf("Anak, akin na 'yan! 😘"), Say.WIN to listOf("Nanay ang panalo! 👩‍👧"),
-        Say.LOSE to listOf("Naku, anak! 😅"), Say.QUIP to listOf("Kumain ka na ba? 🍚"),
+        Say.TAKE to listOf("Anak, akin na 'yan, ta! 😘"), Say.WIN to listOf("Nanay ang panalo, ala eh! 👩‍👧"),
+        Say.LOSE to listOf("Naku, anak! 😅"), Say.QUIP to listOf("Kumain ka na ba, anak? 🍚"),
     ),
     "Carlos" to mapOf(
-        Say.FIGHT to listOf("Laban, anak! 💪"), Say.WIN to listOf("Tatay mo 'to! 😎"),
-        Say.QUIP to listOf("Diskarte lang 'yan! 🤓"), Say.LOSE to listOf("Hay, bawi ako! 😤"),
+        Say.FIGHT to listOf("Laban, anak, ta! 💪"), Say.WIN to listOf("Tatay mo 'to, ala eh! 😎"),
+        Say.QUIP to listOf("Diskarte lang 'yan, eh! 🤓"), Say.LOSE to listOf("Hay, bawi ako, ta! 😤"),
     ),
     "Lwrnz" to mapOf(
-        Say.WIN to listOf("Easy lang 😎🔥"), Say.FIGHT to listOf("Tara na! 🚀"),
-        Say.LOSE to listOf("Rematch tayo! 😤"), Say.QUIP to listOf("Pre... 😅"),
+        Say.WIN to listOf("Easy lang, ala eh! 😎🔥"), Say.FIGHT to listOf("Tara na, ta! 🚀"),
+        Say.LOSE to listOf("Rematch tayo, eh! 😤"), Say.QUIP to listOf("Pre... 😅"),
     ),
     "Magda" to mapOf(
-        Say.WIN to listOf("Yehey! 💃✨"), Say.LOSE to listOf("Hmp! 😤💔"),
-        Say.QUIP to listOf("Kinakabahan ako! 🙈"),
+        Say.WIN to listOf("Yehey, panalo ako! 💃✨"), Say.LOSE to listOf("Hmp! Talo na naman! 😤💔"),
+        Say.QUIP to listOf("Kinakabahan ako, ta! 🙈"),
     ),
     "Mizche" to mapOf(
-        Say.WIN to listOf("Panalo, mga bes! 💅🎉"), Say.LOSE to listOf("Charot, next! 🤪"),
-        Say.QUIP to listOf("Wait, nag-iisip! 🧠"),
+        Say.WIN to listOf("Panalo, ala eh! 💅🎉"), Say.LOSE to listOf("Charot, next na! 🤪"),
+        Say.QUIP to listOf("Wait, nag-iisip pa ako! 🧠"),
     ),
     "Kaylot" to mapOf(
         Say.WIN to listOf("Yehey, panalo! 🥳"), Say.LOSE to listOf("Hala, ayoko na! 😭"),
-        Say.QUIP to listOf("Hala, kaba! 😬"),
+        Say.QUIP to listOf("Hala, kaba ko! 😬"),
     ),
     "Dante" to mapOf(
-        Say.WIN to listOf("Apatnapung taon na ako sa mesa. 🎰"), Say.LOSE to listOf("Swerte ng baguhan, iho. 😏"),
-        Say.QUIP to listOf("Naamoy ko ang bluff mo. 👃"), Say.FIGHT to listOf("Tara, bata. 😎"),
+        Say.WIN to listOf("Apatnapung taon na ako sa mesa, ta. 🎰"), Say.LOSE to listOf("Swerte lang ng baguhan, iho. 😏"),
+        Say.QUIP to listOf("Naamoy ko ang bluff mo, eh. 👃"), Say.FIGHT to listOf("Tara, bata, ta. 😎"),
     ),
     "Jolo" to mapOf(
-        Say.WIN to listOf("Pre, ang bilis ko! ⚡"), Say.LOSE to listOf("Pasensya na, pre. 🤝😤"),
-        Say.QUIP to listOf("Diskarte ng kalye. 😏"), Say.FIGHT to listOf("Sige, pustahan! 💵"),
+        Say.WIN to listOf("Pre, ang bilis ko, ala eh! ⚡"), Say.LOSE to listOf("Pasensya na, pre. 🤝😤"),
+        Say.QUIP to listOf("Diskarte ng kalye, ta. 😏"), Say.FIGHT to listOf("Sige, pustahan! 💵"),
     ),
     "Vic" to mapOf(
-        Say.WIN to listOf("Ang hatol ng korte: panalo ako. ⚖️"), Say.LOSE to listOf("Mag-aapela ako. 📜"),
-        Say.SAPAWED to listOf("Tutol ako! 🧑‍⚖️"), Say.QUIP to listOf("Pinag-aaralan ko pa... 🧐"),
+        Say.WIN to listOf("Ang hatol ng korte: panalo ako. ⚖️"), Say.LOSE to listOf("Mag-aapela ako, ta. 📜"),
+        Say.SAPAWED to listOf("Tutol ako, ala eh! 🧑‍⚖️"), Say.QUIP to listOf("Pinag-aaralan ko pa... 🧐"),
     ),
     "Tonyo" to mapOf(
-        Say.WIN to listOf("Ganyan ang laro! 📣🏆"), Say.LOSE to listOf("Balik sa training! 🏋️"),
-        Say.QUIP to listOf("Tutok lang, tutok lang! 📣"), Say.MELD to listOf("Laro ng taon 'yan! 🙌"),
+        Say.WIN to listOf("Ganyan ang laro, ta! 📣🏆"), Say.LOSE to listOf("Balik sa training! 🏋️"),
+        Say.QUIP to listOf("Tutok lang, tutok lang! 📣"), Say.MELD to listOf("Laro ng taon 'yan, ala eh! 🙌"),
     ),
     "Lea" to mapOf(
-        Say.WIN to listOf("Utos ng doktor: panalo ako. 🩺"), Say.LOSE to listOf("Huminga ka nang malalim... 😮‍💨"),
-        Say.QUIP to listOf("Tingnan natin ang pulso mo, ha. 💓"), Say.SAPAWED to listOf("Ang sakit niyon! 🩹"),
+        Say.WIN to listOf("Utos ng doktor: panalo ako. 🩺"), Say.LOSE to listOf("Huminga ka nang malalim, ta... 😮‍💨"),
+        Say.QUIP to listOf("Tingnan natin ang pulso mo, eh. 💓"), Say.SAPAWED to listOf("Ang sakit niyon, ta! 🩹"),
     ),
 )
 
 /** Bogsie, the grandmother, speaks only Tagalog in her own gentle voice. Her lines never mix with the shared ones. */
 private val bogsieLines = mapOf(
-    Say.TAKE to listOf("Akin na 'yan, apo! \uD83D\uDE0A", "Salamat sa ibinigay mo, apo! \uD83E\uDD70"),
-    Say.MELD to listOf("Ayan, nailatag ko na! \uD83D\uDE0A", "Tingnan mo 'to, apo! \uD83E\uDD70"),
-    Say.SAPAW to listOf("Dagdag ko dito, apo! \uD83D\uDE0A", "Sakto dito, apo! \uD83E\uDD70"),
-    Say.SAPAWED to listOf("Ay naku, nasapawan ako! \uD83D\uDE05", "Naku, nakakahiya naman! \uD83D\uDE05"),
-    Say.FIGHT to listOf("Sige, subukan natin, apo! \uD83D\uDE0A", "Sige, laban tayo! \uD83D\uDCAA"),
-    Say.WIN to listOf("Nanalo ako! Salamat sa Diyos! \uD83D\uDE4F", "Ay, panalo ako! Ang saya-saya! \uD83E\uDD70", "Panalo ako, apo! \uD83C\uDF89"),
-    Say.LOSE to listOf("Ay, natalo ako. Sayang! \uD83D\uDE05", "Ayos lang, bawi na lang sa susunod! \uD83E\uDD70"),
-    Say.QUIP to listOf("Hmm, ano kaya 'to? \uD83E\uDD14", "Kumain ka na ba, apo? \uD83C\uDF5A", "Ingat ka sa laro, apo! \uD83D\uDE4F"),
+    Say.TAKE to listOf("Akin na 'yan, apo, ta! 😊", "Salamat sa ibinigay mo, apo! 🥰"),
+    Say.MELD to listOf("Ayan, nailatag ko na, ala eh! 😊", "Tingnan mo 'to, apo! 🥰"),
+    Say.SAPAW to listOf("Dagdag ko dito, apo! 😊", "Sakto dito, ta! 🥰"),
+    Say.SAPAWED to listOf("Ay naku, nasapawan ako! 😅", "Naku, nakakahiya naman! 😅"),
+    Say.FIGHT to listOf("Sige, subukan natin, apo! 😊", "Sige, laban tayo, ta! 💪"),
+    Say.WIN to listOf("Nanalo ako! Salamat sa Diyos! 🙏", "Ay, panalo ako, ala eh! Ang saya! 🥰", "Panalo ako, apo! 🎉"),
+    Say.LOSE to listOf("Ay, natalo ako. Sayang, eh! 😅", "Ayos lang, bawi na lang, ta! 🥰"),
+    Say.QUIP to listOf("Hmm, ano kaya 'to? 🤔", "Kumain ka na ba, apo? 🍚", "Ingat ka sa laro, apo! 🙏"),
 )
 
 /** When an opponent takes the card YOU dumped. */
-private val takeYoursLines = listOf("Kaulaga mo 'to! Salamat, hahaha! 😂", "Salamat hahaha! 🤣", "Kaulaga mo 'yan, salamat! 😆", "Salamat sa dump mo, hahaha! 😝")
-private val bogsieTakeYours = listOf("Salamat, apo, hahaha! 🥰", "Kaulaga mo 'to, apo! Salamat! 😆")
+private val takeYoursLines = listOf("Ang swerte mo, ha! Salamat, hahaha! 😂", "Salamat, hahaha! 🤣", "Hala, kinuha mo! Salamat, ala eh! 😆", "Salamat sa dump mo, ta! 😝")
+private val bogsieTakeYours = listOf("Salamat, apo, hahaha! 🥰", "Ang swerte mo, apo! Salamat! 😆")
 
 fun Persona.line(k: Say): String =
     if (k == Say.TAKE_YOURS) (if (name == "Bogsie") bogsieTakeYours else takeYoursLines).random()
