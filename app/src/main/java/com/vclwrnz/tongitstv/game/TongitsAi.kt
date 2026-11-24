@@ -55,6 +55,21 @@ object AiStyles {
 }
 
 /**
+ * The 1,000,000 bet table: the same character, played as sharply as the AI can. Compared to a hard table it fights a little earlier,
+ * accepts fights more readily (it counts your cards), stops you from fighting by sapawing your melds first, wants heavy cards gone
+ * and keeps the safest dumps.
+ */
+fun AiStyles.superHard(name: String): AiStyle {
+    val s = hard(name)
+    return AiStyle(
+        "Super Hardcore", s.fightAt + 2, s.challengeAt + 3,
+        bluff = 0f, takeChance = 1f, meldChance = 1f, sapawChance = 1f,
+        burnFirst = true, pointWeight = maxOf(s.pointWeight, 2),
+        synergyWeight = maxOf(s.synergyWeight, 6), caution = maxOf(s.caution, 6), noise = 0,
+    )
+}
+
+/**
  * Returns ONE action at a time so the UI can animate each step and add
  * "thinking" delays between them.
  */
