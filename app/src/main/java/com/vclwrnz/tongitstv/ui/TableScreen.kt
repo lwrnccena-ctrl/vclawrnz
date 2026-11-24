@@ -1,5 +1,6 @@
 package com.vclwrnz.tongitstv.ui
 
+import androidx.compose.ui.draw.drawWithContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -663,6 +664,7 @@ private fun StockPile(count: Int, enabled: Boolean, dealing: Boolean, onClick: (
     Box(at(814f, 366f, 304f, 174f).background(Color(0xFF3A0810), RoundedCornerShape(6.dp)).border(3.dp, Color(0x66000000), RoundedCornerShape(6.dp)))
     Box(
         at(STOCK_POS.x, STOCK_POS.y, STOCK_W, STOCK_W * 1.4f).zIndex(1f)
+            .border(if (focused) 5.dp else 0.dp, Color.White, RoundedCornerShape(9.dp))   // white edge around the deck
             .focusProperties { canFocus = false }   // D-pad stays on the cards; DRAW is key 2 (or touch)
             .onFocusChanged { focused = it.isFocused }
             .clickable(enabled = enabled) { SoundFx.click(); onClick() },
@@ -796,7 +798,7 @@ private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -
     var start by remember { mutableStateOf(spawn) }
     var end by remember { mutableStateOf(spawn) }
     var arc by remember { mutableStateOf(0f) }
-    val t = remember { Animatable(1f) }
+    val t = remember { Animatable(0f) }
     val w = remember { Animatable(if (sp.deal) STOCK_W * DEAL_DECK_SCALE else STOCK_W) }
     var curve by remember { mutableStateOf(false) }
     var ctrl by remember { mutableStateOf(Offset.Zero) }
@@ -848,7 +850,7 @@ private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         if (ry <= 90f) CardFace(sp.card, w.value, slot.tint, selected || focused, chow, slot.gray, standsAs, slot.pink)
-        else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(w.value, rim = false) }   // no outline on a face-down card: a shrinking one would leave a thin rectangle over the deck
+        else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(w.value, rimOn = { !sp.deal || t.value >= 0.5f }) }   // a dealt card shows its outline only once it has left the deck
     }
 }
 
@@ -952,8 +954,9 @@ private fun DrawScope.drawFigure(ink: Color) {
 }
 
 @Composable
-private fun CardBack(w: Float, rim: Boolean = true) {
+private fun CardBack(w: Float, rimOn: () -> Boolean = { true }) {
     val shape = RoundedCornerShape((w * .09f).dp)
+    val rimW = (w * .035f).coerceAtLeast(2f)
     Box(
         Modifier.fillMaxSize().shadow(4.dp, shape).clip(shape)
             .background(
@@ -962,7 +965,20 @@ private fun CardBack(w: Float, rim: Boolean = true) {
                     start = Offset.Zero, end = Offset(24f, 24f), tileMode = TileMode.Repeated,
                 )
             )
-            .then(if (rim) Modifier.border((w * .035f).coerceAtLeast(2f).dp, Color(0xFFFBF7EE), shape) else Modifier)
+            .drawWithContent {
+                drawContent()
+                // The cream outline, drawn here rather than as a border so it can be held back while a dealt card is leaving the deck.
+                if (rimOn()) {
+                    val s = rimW.dp.toPx()
+                    drawRoundRect(
+                        color = Color(0xFFFBF7EE),
+                        topLeft = Offset(s / 2f, s / 2f),
+                        size = androidx.compose.ui.geometry.Size(size.width - s, size.height - s),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius((w * .09f).dp.toPx() - s / 2f),
+                        style = Stroke(s),
+                    )
+                }
+            }
     )
 }
 
