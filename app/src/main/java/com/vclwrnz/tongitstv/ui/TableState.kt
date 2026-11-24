@@ -208,14 +208,18 @@ class TableState(val human: Int = 0) {
     }
 
     /** Your cards that could take the top discard (2-3 of them make a meld with it) - only while you may still draw. */
-    fun chowCards(): Set<Card> {
-        val top = dumped.lastOrNull()?.first ?: return emptySet()
-        if (turn != human || phase != Phase.DRAW || result != null || !revealed) return emptySet()
+    /** Every different set of 2-4 cards from your hand that makes a meld with the top discard. */
+    fun takeOptions(): List<List<Card>> {
+        val top = dumped.lastOrNull()?.first ?: return emptyList()
+        if (turn != human || phase != Phase.DRAW || result != null || !revealed) return emptyList()
         val hand = handOf(human).map { it.card }
-        val out = HashSet<Card>()
-        for (k in 2..3) hand.combinations(k).filter { Meld.isValid(it + top) }.forEach { out.addAll(it) }
+        val out = ArrayList<List<Card>>()
+        for (k in 2..minOf(4, hand.size)) hand.combinations(k).filter { Meld.isValid(it + top) }.forEach { out.add(it) }
         return out
     }
+
+    /** The light-blue cards: every card that is part of a take option. */
+    fun chowCards(): Set<Card> = takeOptions().flatten().toSet()
 
     fun burst(from: Offset, to: Offset, count: Int, startDelay: Long = 0L): ChipBurst {
         val b = ChipBurst(burstId++, from, to, count, startDelay)
@@ -793,7 +797,15 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun take() {
-        if (state.selected.size < 2) flash("Pick 2-3 cards that make a meld with the top discard") else act(Action.TakeDiscard(state.selected.toList()))
+        val options = state.takeOptions()
+        when {
+            state.selected.size < 2 && options.size == 1 -> {   // only one meld is possible: take it and lay it down
+                state.selected.clear()
+                act(Action.TakeDiscard(options[0]))
+            }
+            state.selected.size < 2 -> flash("Pick 2-3 cards that make a meld with the top discard")
+            else -> act(Action.TakeDiscard(state.selected.toList()))
+        }
     }
 
     /** Meld / sapaw / discard only work after you draw; say so instead of a vague "not allowed". */

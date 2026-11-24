@@ -103,7 +103,11 @@ fun TableScreen(vm: TableViewModel = viewModel(), onQuit: () -> Unit = {}) {
                 // On your turn (and after each move) D-pad focus goes to your leftmost hand card.
                 val handCards = s.handOf(s.human).map { it.card }
                 // D-pad focus starts on the card you just drew or took; otherwise on your leftmost card.
-                val target = handCards.lastOrNull { it in s.fresh } ?: handCards.minWithOrNull(
+                // While you can take the top discard, D-pad focus starts on the leftmost light-blue card.
+                val takeStart = handCards.filter { it in chow }.minWithOrNull(
+                    compareBy<Card>({ slots[it]?.x ?: 9999f }, { -(slots[it]?.z ?: 0f) })
+                )
+                val target = takeStart ?: handCards.lastOrNull { it in s.fresh } ?: handCards.minWithOrNull(
                     compareBy<Card>({ slots[it]?.x ?: 9999f }, { -(slots[it]?.z ?: 0f) })
                 )
                 val requesters = remember { HashMap<Card, FocusRequester>() }
