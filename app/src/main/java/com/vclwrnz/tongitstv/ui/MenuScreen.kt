@@ -2,6 +2,19 @@ package com.vclwrnz.tongitstv.ui
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.State
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,12 +70,83 @@ private fun WideSides(bands: List<Triple<Float, Float, Color>>) {
     }
 }
 
+private val MenuGoldDk = Color(0xFF8A6418)
+private val MenuGoldDk2 = Color(0xFF5A400C)
+private val MenuCardBg = Color(0xFF1A0710)
+private val MenuRail = Color(0xFF3A2012)
+
+/** One full-width band that also runs past both sides of the design (see [WideSides]). */
+@Composable
+private fun Band(y: Float, h: Float, c: Color) {
+    Box(at(-1400f, y, 4720f, h).background(c))
+}
+
+/** -1..1 wave. [clock] runs 0..1 over 16 s; [cycles] is how many times it repeats in that time. */
+private fun wave(clock: Float, cycles: Int, phase: Float): Float =
+    sin(2.0 * PI * (clock * cycles + phase)).toFloat()
+
+/** Lettering with a solid extruded edge (stacked copies stepping down and right) and a soft cast shadow. */
+@Composable
+private fun Extruded(text: String, size: Float, y: Float, spacing: Float, face: Color, depth: Int) {
+    Txt(text, size, Color.Black.copy(alpha = 0.35f), FontWeight.Black, spacing = spacing, center = true, modifier = at(depth * 2f + 4f, y + depth * 2f + 4f, 1920f))
+    for (i in depth downTo 1) {
+        Txt(text, size, lerp(MenuGoldDk, MenuGoldDk2, i / depth.toFloat()), FontWeight.Black, spacing = spacing, center = true, modifier = at(i.toFloat(), y + i, 1920f))
+    }
+    Txt(text, size, face, FontWeight.Black, spacing = spacing, center = true, modifier = at(0f, y, 1920f))
+}
+
+/** A short stack of casino chips seen from a slight angle. */
+@Composable
+private fun ChipStack(x: Float, y: Float, face: Color, side: Color, ring: Color, count: Int = 3) {
+    Canvas(at(x, y, 120f, 100f)) {
+        val k = size.width / 120f
+        fun oval(cx: Float, cy: Float, rx: Float, ry: Float, c: Color) =
+            drawOval(c, Offset((cx - rx) * k, (cy - ry) * k), Size(2f * rx * k, 2f * ry * k))
+        oval(66f, 92f, 56f, 8f, Color.Black.copy(alpha = 0.45f))
+        for (i in 0 until count) {
+            val cy = 76f - i * 14f
+            oval(60f, cy + 14f, 38f, 14f, side)
+            drawRect(side, Offset(22f * k, cy * k), Size(76f * k, 14f * k))
+            oval(60f, cy, 38f, 14f, face)
+        }
+        val top = 76f - (count - 1) * 14f
+        drawOval(
+            ring, Offset(34f * k, (top - 9f) * k), Size(52f * k, 18f * k),
+            style = Stroke(3f * k, pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f * k, 7f * k))),
+        )
+        oval(60f, top, 10f, 4f, ring)
+    }
+}
+
+/** A playing card that floats up and down and sways. It has a cast shadow and a visible edge. Moves only its layer, so it's cheap. */
+@Composable
+private fun FloatCard(
+    clock: State<Float>, cycles: Int, phase: Float, baseRot: Float, sway: Float, bob: Float,
+    modifier: Modifier, card: Card,
+) {
+    val corner = RoundedCornerShape(12.dp)
+    Box(
+        modifier.size(110.dp, 154.dp).graphicsLayer {
+            val w = wave(clock.value, cycles, phase)
+            translationY = -(bob * (0.5f + 0.5f * w)).dp.toPx()
+            rotationZ = baseRot + sway * w
+        }
+    ) {
+        Box(Modifier.offset(6.dp, 10.dp).size(110.dp, 154.dp).clip(corner).background(Color.Black.copy(alpha = 0.35f)))
+        Box(Modifier.offset(0.dp, 5.dp).size(110.dp, 154.dp).clip(corner).background(Color(0xFFCFC6AE)))
+        CardFace(card, 110f, false, false)
+    }
+}
+
 /** Main page: pick Classic or Joker Saga. D-pad left/right moves between the two, OK starts, Back exits the app. */
 @Composable
 fun MenuScreen(balance: Int, onPick: (GameMode) -> Unit) {
     val first = remember { FocusRequester() }
     val ctx = LocalContext.current
     var voiceOn by remember { mutableStateOf(Speech.enabled) }
+    val clock = rememberInfiniteTransition(label = "menu").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing)), label = "clock",
+    )
     LaunchedEffect(Unit) {
         repeat(10) { try { first.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) } }
     }
@@ -84,36 +168,68 @@ fun MenuScreen(balance: Int, onPick: (GameMode) -> Unit) {
                 Triple(1000f, 80f, Color(0xFF12060A)),    // bottom bar
             ))
 
-            Txt("LWRNZ CASINO", 36f, Gold, FontWeight.Black, spacing = 8f, center = true, modifier = at(0f, 20f, 1920f))
-            Txt("TONGITS", 110f, Cream, FontWeight.Black, spacing = 14f, center = true, modifier = at(0f, 172f, 1920f))
+            // Depth: shadows under the bars, gold trim lines, and a wooden table rail along the bottom.
+            Band(152f, 14f, Color.Black.copy(alpha = 0.30f))
+            Band(306f, 14f, Color.Black.copy(alpha = 0.30f))
+            Band(148f, 4f, Gold.copy(alpha = 0.7f))
+            Band(318f, 4f, Gold.copy(alpha = 0.7f))
+            Band(960f, 12f, Color.Black.copy(alpha = 0.32f))
+            Band(972f, 28f, MenuRail)
+            Band(972f, 4f, Color(0xFF9A6A3C))
+            Band(992f, 8f, Color(0xFF24120A))
+            Band(998f, 4f, Gold.copy(alpha = 0.7f))
+
+            // Faint suit marks on the felt (the outer two only show on wide screens).
+            val mark = Color.White.copy(alpha = 0.05f)
+            Txt("♠", 220f, mark, FontWeight.Normal, center = true, modifier = at(-300f, 440f, 240f))
+            Txt("♥", 220f, mark, FontWeight.Normal, center = true, modifier = at(-180f, 700f, 240f))
+            Txt("♦", 220f, mark, FontWeight.Normal, center = true, modifier = at(1860f, 440f, 240f))
+            Txt("♣", 220f, mark, FontWeight.Normal, center = true, modifier = at(1740f, 700f, 240f))
+
+            ChipStack(90f, 860f, Color(0xFFC62828), Color(0xFF7A1414), Cream)
+            ChipStack(1710f, 860f, Gold, MenuGoldDk, MenuCardBg)
+
+            Txt("LWRNZ CASINO", 32f, Gold, FontWeight.Black, spacing = 9f, center = true, modifier = at(0f, 14f, 1920f))
+            // Balance pill, raised on its own edge.
+            Box(at(680f, 62f, 560f, 76f)) {
+                val pill = RoundedCornerShape(32.dp)
+                Box(at(0f, 8f, 560f, 64f).clip(pill).background(MenuGoldDk2))
+                Box(Modifier.size(560.dp, 64.dp).clip(pill).background(MenuCardBg).border(3.dp, Gold, pill)) {
+                    Box(at(40f, 6f, 480f, 8f).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.12f)))
+                    Txt("BALANCE  ${betMoney(balance)}", 36f, Gold, FontWeight.Black, spacing = 4f, center = true, modifier = at(0f, 11f, 560f))
+                }
+            }
+            Extruded("TONGITS", 110f, 172f, 14f, Cream, 7)
+            Txt("CHOOSE YOUR GAME", 30f, Color.Black.copy(alpha = 0.4f), FontWeight.Bold, spacing = 6f, center = true, modifier = at(0f, 333f, 1920f))
             Txt("CHOOSE YOUR GAME", 30f, Gold, FontWeight.Bold, spacing = 6f, center = true, modifier = at(0f, 330f, 1920f))
-            Txt("BALANCE  ${betMoney(balance)}", 40f, Gold, FontWeight.Black, spacing = 4f, center = true, modifier = at(0f, 76f, 1920f))
 
             ModeCard(
                 x = 230f, mode = GameMode.CLASSIC,
                 tagline = "THE TRADITIONAL GAME",
                 lines = listOf("52 cards, no jokers", "Sets and runs, sapaw, fight, Tongits"),
-                focusRequester = first, onPick = onPick,
+                clock = clock, focusRequester = first, onPick = onPick,
             ) {
-                // A little fan of cards.
+                // A little fan of cards that sways and floats.
                 val fan = listOf(Card(Rank.ACE, Suit.SPADES), Card(Rank.KING, Suit.HEARTS), Card(Rank.QUEEN, Suit.CLUBS))
                 fan.forEachIndexed { i, c ->
-                    Box(Modifier.offset((95 + i * 70).dp, (22 + (if (i == 1) -8 else 4)).dp).size(110.dp, 154.dp).rotate((i - 1) * 9f)) {
-                        CardFace(c, 110f, false, false)
-                    }
+                    FloatCard(
+                        clock, cycles = 5, phase = i * 0.33f, baseRot = (i - 1) * 9f, sway = 3f, bob = 10f,
+                        modifier = Modifier.offset((95 + i * 70).dp, (22 + (if (i == 1) -8 else 4)).dp), card = c,
+                    )
                 }
             }
             ModeCard(
                 x = 1010f, mode = GameMode.JOKER_SAGA,
                 tagline = "TWO JOKERS JOIN THE DECK",
                 lines = listOf("54 cards: 2 jokers", "Jokers are wild in your hand, never dropped"),
-                focusRequester = null, onPick = onPick,
+                clock = clock, focusRequester = null, onPick = onPick,
             ) {
                 val jokers = listOf(Card(Rank.JOKER, Suit.SPADES), Card(Rank.JOKER, Suit.HEARTS))
                 jokers.forEachIndexed { i, c ->
-                    Box(Modifier.offset((135 + i * 100).dp, (22 + (if (i == 0) 4 else -8)).dp).size(110.dp, 154.dp).rotate(if (i == 0) -8f else 8f)) {
-                        CardFace(c, 110f, false, false)
-                    }
+                    FloatCard(
+                        clock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -8f else 8f, sway = if (i == 0) 3f else -3f, bob = 12f,
+                        modifier = Modifier.offset((135 + i * 100).dp, (22 + (if (i == 0) 4 else -8)).dp), card = c,
+                    )
                 }
             }
             SpeechToggle(voiceOn) {
@@ -132,38 +248,66 @@ fun MenuScreen(balance: Int, onPick: (GameMode) -> Unit) {
 private fun SpeechToggle(on: Boolean, onToggle: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(16.dp)
-    Box(
-        at(1450f, 34f, 410f, 72f)
-            .clip(shape).background(if (on) Gold else Color(0xFF1A0710))
-            .border(if (focused) 6.dp else 3.dp, if (focused) Color.White else Gold, shape)
-            .onFocusChanged { focused = it.isFocused }
-            .clickable { SoundFx.click(); onToggle() },
-        contentAlignment = Alignment.Center,
-    ) { Txt(if (on) "SPEECH: ON" else "SPEECH: OFF", 32f, if (on) Ink else Gold, FontWeight.Black, center = true) }
+    Box(at(1450f, 34f, 410f, 80f)) {
+        Box(at(0f, 8f, 410f, 72f).clip(shape).background(if (on) MenuGoldDk else MenuGoldDk2))   // the button's edge
+        Box(
+            Modifier.size(410.dp, 72.dp)
+                .clip(shape).background(if (on) Gold else Color(0xFF1A0710))
+                .border(if (focused) 6.dp else 3.dp, if (focused) Color.White else Gold, shape)
+                .onFocusChanged { focused = it.isFocused }
+                .clickable { SoundFx.click(); onToggle() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(at(20f, 6f, 370f, 8f).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = if (on) 0.35f else 0.1f)))
+            Txt(if (on) "SPEECH: ON" else "SPEECH: OFF", 32f, if (on) Ink else Gold, FontWeight.Black, center = true)
+        }
+    }
 }
 
+/** A raised slab: cast shadow, a visible edge, a glossy top and an inner bevel. The focused one lifts, hovers and glows. */
 @Composable
 private fun ModeCard(
     x: Float, mode: GameMode, tagline: String, lines: List<String>,
-    focusRequester: FocusRequester?, onPick: (GameMode) -> Unit, art: @Composable () -> Unit,
+    clock: State<Float>, focusRequester: FocusRequester?, onPick: (GameMode) -> Unit, art: @Composable () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val lift by animateFloatAsState(if (focused) 1f else 0f, tween(180, easing = FastOutSlowInEasing), label = "lift")
+    val lift = animateFloatAsState(if (focused) 1f else 0f, tween(180, easing = FastOutSlowInEasing), label = "lift")
     val shape = RoundedCornerShape(22.dp)
     Box(
-        at(x, 420f - 14f * lift, 680f, 520f)
-            .graphicsLayer { scaleX = 1f + 0.05f * lift; scaleY = 1f + 0.05f * lift }
-            .clip(shape).background(Color(0xFF1A0710))
-            .border(if (focused) 8.dp else 4.dp, if (focused) Color.White else Gold, shape)
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
-            .clickable { SoundFx.click(); onPick(mode) },
+        at(x, 420f, 680f, 520f).graphicsLayer {
+            val l = lift.value
+            val hover = 10f * (0.5f + 0.5f * wave(clock.value, 4, 0f)) * l
+            translationY = -(14f * l + hover).dp.toPx()
+            scaleX = 1f + 0.05f * l; scaleY = 1f + 0.05f * l
+        }
     ) {
-        Box(at(0f, 20f, 680f, 200f)) { art() }
-        Txt(mode.title, 64f, Gold, FontWeight.Black, spacing = 4f, center = true, modifier = at(0f, 250f, 680f))
-        Txt(tagline, 26f, Cream, FontWeight.Bold, spacing = 3f, center = true, modifier = at(0f, 336f, 680f))
-        lines.forEachIndexed { i, l ->
-            Txt(l, 27f, Cream, FontWeight.Medium, center = true, modifier = at(30f, 398f + i * 44f, 620f))
+        // Gold glow that pulses while focused.
+        Box(
+            at(-14f, -14f, 708f, 548f).graphicsLayer { alpha = lift.value * (0.14f + 0.20f * (0.5f + 0.5f * wave(clock.value, 4, 0f))) }
+                .clip(RoundedCornerShape(34.dp)).background(Gold)
+        )
+        // Cast shadow on the felt.
+        Box(at(14f, 34f, 680f, 520f).graphicsLayer { alpha = 0.45f - 0.15f * lift.value }.clip(shape).background(Color.Black))
+        // The slab's edge.
+        Box(at(0f, 16f, 680f, 520f).clip(shape).background(if (focused) MenuGoldDk else MenuGoldDk2))
+        // The face.
+        Box(
+            Modifier.size(680.dp, 520.dp)
+                .clip(shape).background(MenuCardBg)
+                .border(if (focused) 8.dp else 4.dp, if (focused) Color.White else Gold, shape)
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                .onFocusChanged { focused = it.isFocused }
+                .clickable { SoundFx.click(); onPick(mode) },
+        ) {
+            Box(Modifier.size(680.dp, 170.dp).background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.09f), Color.Transparent))))
+            Box(Modifier.size(680.dp, 520.dp).padding(14.dp).border(2.dp, Gold.copy(alpha = 0.3f), RoundedCornerShape(14.dp)))
+            Box(at(0f, 20f, 680f, 200f)) { art() }
+            Txt(mode.title, 64f, MenuGoldDk2, FontWeight.Black, spacing = 4f, center = true, modifier = at(3f, 253f, 680f))
+            Txt(mode.title, 64f, Gold, FontWeight.Black, spacing = 4f, center = true, modifier = at(0f, 250f, 680f))
+            Txt(tagline, 26f, Cream, FontWeight.Bold, spacing = 3f, center = true, modifier = at(0f, 336f, 680f))
+            lines.forEachIndexed { i, l ->
+                Txt(l, 27f, Cream, FontWeight.Medium, center = true, modifier = at(30f, 398f + i * 44f, 620f))
+            }
         }
     }
 }
