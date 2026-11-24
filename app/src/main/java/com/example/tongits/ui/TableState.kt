@@ -1,0 +1,891 @@
+package com.example.tongits.ui
+
+import android.app.Application
+import android.content.Context
+import android.os.SystemClock
+import android.view.KeyEvent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.tongits.audio.SoundFx
+import com.example.tongits.audio.Speech
+import com.example.tongits.game.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+const val START_CHIPS = 9800
+/** Length of res/raw/dealingcards.wav in milliseconds: the whole deal animation lasts exactly this long. */
+const val DEAL_MS = 2206
+const val DEAL_CARDS = 37   // 12 each + 1 extra for the dealer
+
+/** Your one balance for the whole game (both modes). It starts here and refills to this when you can't cover the ante. */
+const val START_BALANCE = 1000
+const val DEFAULT_STAKE = 100
+
+/**
+ * The bet follows your balance automatically: every player puts the stake into the bet and into the Hitter's Pot each
+ * round. Each pair is (balance needed, stake). Add rows here for higher tables.
+ */
+val STAKE_TIERS = listOf(0 to 100, 5000 to 200, 10000 to 1000, 50000 to 5000, 100000 to 10000)
+fun stakeFor(balance: Int): Int = STAKE_TIERS.last { balance >= it.first }.second
+/** The balance you need to sit at a bet (STAKE_TIERS). */
+fun needFor(stake: Int): Int = STAKE_TIERS.firstOrNull { it.second == stake }?.first ?: Int.MAX_VALUE
+
+/** Opponents sit down with the balance that bet needs: 1,000 at the 100 bet, 5,000 at 200, 10,000 at 1,000, 50,000 at 5,000, 100,000 at 10,000 (STAKE_TIERS). */
+fun oppStartFor(stake: Int): Int = if (stake <= DEFAULT_STAKE) START_BALANCE else needFor(stake)
+
+/** One meld a pending sapaw could go on, and the order the selected cards are added in. */
+class SapawOption(val p: Int, val i: Int, val order: List<Card>)
+
+/** One-shot visual effects: flames when a meld drops or a discard is taken, a golden burst for a sapaw. */
+enum class FxKind { FIRE, SAPAW }
+class Fx(val id: Int, val kind: FxKind, val center: Offset, val w: Float, val h: Float, val delayMs: Long)
+
+/** A stream of chips flying between two points (design-space coordinates). */
+class ChipBurst(val id: Int, val from: Offset, val to: Offset, val count: Int, val startDelay: Long = 0L) {
+    val totalMs: Long get() = startDelay + (count - 1) * 55L + 650L
+}
+
+val HIT_POS = Offset(1595f, 445f)   // Hitter's Pot box
+val BET_POS = Offset(1595f, 543f)   // Bet box
+/** Where each seat's chips come from / go to: you = balance text, 1 = left opponent's portrait, 2 = right opponent's portrait. */
+fun seatChipPos(p: Int) = when (p) { 0 -> Offset(330f, 1040f); 1 -> Offset(155f, 127f); else -> Offset(1765f, 127f) }
+
+enum class SortMode { BEST, SUITS, RANKS }
+
+/** Where a card currently lives. */
+sealed interface Zone {
+    data class InHand(val p: Int) : Zone
+    data class InMeld(val p: Int, val i: Int) : Zone
+    object OnPile : Zone
+    object InStock : Zone      // a dumped joker, flying back face down onto the deck
+}
+
+/** One on-screen card. [spawn] is where it first appears (the stock). */
+data class Sprite(
+    val card: Card, val zone: Zone, val faceUp: Boolean, val seq: Int, val spawn: Offset,
+    val deal: Boolean = false,      // this move is part of the opening deal: it flies along a curve
+    val flightMs: Int = 0,          // how long that flight takes (later cards are faster)
+)
+
+/** Target position (in a 1920x1080 design space) for a card. */
+data class Slot(val x: Float, val y: Float, val w: Float, val z: Float, val rot: Float = 0f, val tint: Boolean = false, val gray: Boolean = false, val pink: Boolean = false)
+
+const val DEAL_DECK_SCALE = 1.45f           // the deck grows to this size while dealing, then shrinks back
+const val STOCK_W = 104f                    // deck / discard cards are 104 wide (146 tall)
+val STOCK_POS = Offset(834f, 380f)
+val DISCARD_POS = Offset(984f, 380f)
+
+/** Melds: 84-wide cards overlapping by half. Where each seat's first meld starts (you, left opponent, right opponent). */
+const val MELD_W = 84f
+const val MELD_STEP = 42f
+const val MELD_GAP = 28f
+/** Table view: where the dumped-card row and the remaining-deck row sit (small overlapping cards in the middle lane). */
+const val VIEW_PILE_W = 54f
+const val VIEW_PILE_X = 650f
+const val VIEW_PILE_MAX = 640f
+const val VIEW_DUMP_Y = 402f
+const val VIEW_DECK_Y = 506f
+
+val MELD_ORIGIN = listOf(Offset(56f, 384f), Offset(56f, 256f), Offset(1170f, 256f))
+
+private val byRank = compareBy<Card>({ it.rank.order }, { it.suit.ordinal })
+private val bySuit = compareBy<Card>({ it.suit.ordinal }, { it.rank.order })
+
+class TableState(val human: Int = 0) {
+    var cast by mutableStateOf(listOf(YOU, ROSTER[0], ROSTER[1]))   // you + the two opponents (look + name)
+    val names: List<String> get() = cast.map { it.name }
+    val sprites = mutableStateMapOf<Card, Sprite>()
+    val melds: List<MutableList<Meld>> = List(3) { mutableStateListOf<Meld>() }
+    val dumped = mutableStateListOf<Pair<Card, Int>>()   // oldest first, with who dumped it
+    val selected = mutableStateListOf<Card>()
+    var viewing by mutableStateOf(false)                 // result screen hidden so you can look at the whole table
+    var showDeck by mutableStateOf(false)                // the remaining deck cards are open
+    var deckList by mutableStateOf<List<Card>>(emptyList())
+    var sapawChoice by mutableStateOf<List<SapawOption>?>(null)   // set while you pick which meld to sapaw
+    val chipFlights = mutableStateListOf<ChipBurst>()
+    val fx = mutableStateListOf<Fx>()
+    private var fxId = 0
+    fun effect(kind: FxKind, center: Offset, w: Float, h: Float, delayMs: Long = 0L) { fx.add(Fx(fxId++, kind, center, w, h, delayMs)) }
+    var burstId = 0
+    val fresh = mutableStateListOf<Card>()               // just drawn: shown at the end of your row
+
+    var deckSize = 52                                    // 52 in Classic, 54 in Joker Saga
+    var stockCount by mutableStateOf(52)
+    var turn by mutableStateOf(0)
+    var phase by mutableStateOf(Phase.DRAW)
+    var sort by mutableStateOf(SortMode.BEST)
+    var revealed by mutableStateOf(false)                // your hand turned face up and sorted
+    var banner by mutableStateOf<String?>(null)
+    var challenge by mutableStateOf<CompletableDeferred<Boolean>?>(null)
+    var challengeCaller by mutableStateOf(0)
+    var coverStake by mutableStateOf(0)                 // > 0: a dialog says you can't cover this bet anymore and sends you back to the 100 game
+    var coverRefill by mutableStateOf(false)            // that dialog also refills your chips (you couldn't even cover the 100 game)
+    var result by mutableStateOf<GameResult?>(null)
+    var showDumped by mutableStateOf(false)
+    val oppChips = mutableStateListOf(0, START_CHIPS, START_CHIPS)   // opponents' balances (index 0 unused: that is you)
+    val chat = mutableStateMapOf<Int, Pair<String, Int>>()   // speech bubbles: seat -> (text, id)
+    private var chatId = 0
+    fun say(p: Int, k: Say) {
+        if (p == human) return
+        val line = cast[p].line(k)
+        chat[p] = line to chatId++
+        Speech.speak(cast[p].name, line)   // the same line, out loud, in Tagalog or English
+    }
+    val aceCount = mutableStateListOf(0, 0, 0)           // aces each seat kept to the end of the round
+    val aceNet = mutableStateListOf(0, 0, 0)             // chips each seat won/lost from aces (already included in seatDelta)
+    val kingCount = mutableStateListOf(0, 0, 0)          // kings each seat kept to the end of the round
+    val kingNet = mutableStateListOf(0, 0, 0)            // chips won/lost from kings (included in seatDelta)
+    val quadCount = mutableStateListOf(0, 0, 0)          // four-of-a-kinds each seat still held in hand (never dropped)
+    val quadNet = mutableStateListOf(0, 0, 0)            // chips won/lost from those (included in seatDelta)
+    val fightNet = mutableStateListOf(0, 0, 0)           // chips won/lost from the fight penalty (included in seatDelta)
+    val roundsWon = mutableStateListOf(0, 0, 0)          // rounds each seat has won since the game opened
+    var sessionStart by mutableStateOf(listOf(0, START_CHIPS, START_CHIPS))   // balances when the game opened
+    fun won(p: Int): Int = (if (p == human) chips else oppChips[p]) - sessionStart[p]
+    val seatDelta = mutableStateListOf(0, 0, 0)          // chips each seat won/lost in the finished round
+    var chips by mutableStateOf(START_BALANCE)             // your balance (kept between rounds and launches)
+    var round by mutableStateOf(0)
+    var stake by mutableStateOf(DEFAULT_STAKE)          // set from your balance each round: every player puts this into the bet and the Hitter's Pot each round
+    val bet: Int get() = stake * 3                      // the round winner takes it
+    val aceValue: Int get() = stake / 10                // paid per ace kept, by each opponent (10 at a stake of 100)
+    val kingValue: Int get() = stake / 20               // paid per king kept, by each opponent (5 at a stake of 100)
+    val quadValue: Int get() = stake                    // paid per four of a kind still in hand, by each opponent (100 at a stake of 100)
+    val fightPenalty: Int get() = stake                 // a fighter who loses a fight pays the winner this (100 at a stake of 100)
+    var pot by mutableStateOf(DEFAULT_STAKE * 3)        // Hitter's Pot: only the two-hits rule pays it out
+    var potCarry = 0                                      // Hitter's Pot left over from rounds nobody won by Tongits
+    var hitter by mutableStateOf(-1)                     // who is on a hit streak (a win by Tongits or deck-out)
+    var hits by mutableStateOf(0)                        // how many hits in a row (2 takes the pot)
+    var hitWinner by mutableStateOf(-1)                  // set when the finished round triggered two hits
+    var potCarried by mutableStateOf(false)              // the finished round added to the pot instead of paying it out
+    var delta by mutableStateOf(0)                       // chips won/lost in the finished round (after the ante)
+    var seq = 0
+    var justDealt = true
+    var dealingNow by mutableStateOf(false)              // the deck is shown big while the cards are being dealt
+    var countingCards by mutableStateOf(false)           // "Counting Cards" overlay while the round ends because the deck ran out
+
+    fun reset() {
+        for (i in 0..2) { aceCount[i] = 0; aceNet[i] = 0; kingCount[i] = 0; kingNet[i] = 0; quadCount[i] = 0; quadNet[i] = 0; fightNet[i] = 0 }
+        chat.clear(); sprites.clear(); melds.forEach { it.clear() }; dumped.clear(); selected.clear(); fresh.clear()
+        stockCount = deckSize; countingCards = false; turn = 0; phase = Phase.DRAW; revealed = false; banner = null
+        challenge = null; result = null; showDumped = false; seq = 0; justDealt = true; dealingNow = true; delta = 0; potCarried = false; hitWinner = -1; chipFlights.clear(); fx.clear(); sapawChoice = null; viewing = false; showDeck = false
+    }
+
+    /** On-screen rectangle of one exposed meld (same layout as [slots]). */
+    fun meldRect(p: Int, i: Int): Rect {
+        var x = MELD_ORIGIN[p].x
+        for (k in 0 until i) x += MELD_W + (melds[p][k].cards.size - 1) * MELD_STEP + MELD_GAP
+        val w = MELD_W + (melds[p][i].cards.size - 1) * MELD_STEP
+        return Rect(x, MELD_ORIGIN[p].y, x + w, MELD_ORIGIN[p].y + MELD_W * 1.4f)
+    }
+
+    /** Your cards that could take the top discard (2-3 of them make a meld with it) - only while you may still draw. */
+    fun chowCards(): Set<Card> {
+        val top = dumped.lastOrNull()?.first ?: return emptySet()
+        if (turn != human || phase != Phase.DRAW || result != null || !revealed) return emptySet()
+        val hand = handOf(human).map { it.card }
+        val out = HashSet<Card>()
+        for (k in 2..3) hand.combinations(k).filter { Meld.isValid(it + top) }.forEach { out.addAll(it) }
+        return out
+    }
+
+    fun burst(from: Offset, to: Offset, count: Int, startDelay: Long = 0L): ChipBurst {
+        val b = ChipBurst(burstId++, from, to, count, startDelay)
+        chipFlights.add(b)
+        return b
+    }
+
+    fun handOf(p: Int): List<Sprite> =
+        sprites.values.filter { it.zone == Zone.InHand(p) }.sortedBy { it.seq }
+
+    /** A group in display order; a joker is shown where it stands in (a plain sort would push it to the end). */
+    private fun arranged(g: List<Card>, cmp: Comparator<Card>): List<Card> =
+        if (g.any { it.isJoker }) (arrangeMeld(g) ?: g.sortedWith(cmp)) else g.sortedWith(cmp)
+
+    private fun orderedGroups(base: List<Card>, cmp: Comparator<Card>): List<List<Card>> =
+        bestMelds(base).map { g -> arranged(g, cmp) }.sortedWith { x, y -> cmp.compare(x[0], y[0]) }
+
+    /**
+     * SUITS sort only: 2+ cards of the same suit in a row (like 2 and 3) that are not a combo yet, shown gray.
+     * Cards already in a combo are left out.
+     */
+    private fun looseGroups(base: List<Card>, melded: Set<Card>, bySuitMode: Boolean, cmp: Comparator<Card>): List<List<Card>> {
+        val rest = base.filter { it !in melded && !it.isJoker }
+        val raw: List<List<Card>> = if (bySuitMode) {
+            rest.groupBy { it.suit }.values.flatMap { cs ->
+                val s = cs.sortedBy { it.rank.order }
+                val chains = ArrayList<MutableList<Card>>()
+                for (c in s) {
+                    val last = chains.lastOrNull()
+                    if (last != null && c.rank.order - last.last().rank.order == 1) last.add(c) else chains.add(mutableListOf(c))
+                }
+                chains.filter { it.size >= 2 }
+            }
+        } else {
+            rest.groupBy { it.rank }.values.filter { it.size >= 2 }.map { g -> g.sortedBy { it.suit.ordinal } }
+        }
+        return raw.sortedWith { x, y -> cmp.compare(x[0], y[0]) }
+    }
+
+    /** Combos (green) then near-combos (gray) in the top row, everything else sorted in the bottom row (newly drawn cards last). */
+    private fun placeGrouped(
+        out: HashMap<Card, Slot>, base: List<Card>, tail: List<Card>,
+        groups: List<List<Card>>, cmp: Comparator<Card>, loose: List<List<Card>> = emptyList(),
+    ) {
+        var x = 300f
+        groups.forEach { g ->
+            g.forEachIndexed { k, c -> out[c] = Slot(x + k * 80f, 625f, 136f, 4f + k, tint = true) }
+            x += 136f + (g.size - 1) * 80f + 36f
+        }
+        loose.forEach { g ->
+            g.forEachIndexed { k, c -> out[c] = Slot(x + k * 80f, 625f, 136f, 4f + k, gray = true) }
+            x += 136f + (g.size - 1) * 80f + 36f
+        }
+        val grouped = (groups + loose).flatten().toSet()
+        (base.filter { it !in grouped }.sortedWith(cmp) + tail).forEachIndexed { i, c -> out[c] = Slot(300f + i * 80f, 745f, 136f, 10f + i) }
+    }
+
+    /** Computes where every card should be right now. Cards animate toward these. */
+    fun slots(): Map<Card, Slot> {
+        val out = HashMap<Card, Slot>()
+        // Opponents' hands are small and face-down, but big and open when you view the table after a round.
+        // The fans sit right beside each portrait (left one grows rightward, right one grows leftward).
+        handOf(1).forEachIndexed { i, s -> out[s.card] = if (viewing) Slot(240f + i * 40f, 106f, 86f, i.toFloat()) else Slot(232f + i * 22f, 118f, 42f, i.toFloat()) }
+        // Only in the open table view (after a round) the right fan stacks rightmost-on-top, so every card shows its own
+        // rank/suit corner like the left opponent's fan. During play it keeps the original stacking.
+        val n2 = handOf(2).size
+        handOf(2).forEachIndexed { i, s -> out[s.card] = if (viewing) Slot(1604f - i * 40f, 106f, 86f, (n2 - i).toFloat()) else Slot(1648f - i * 22f, 118f, 42f, i.toFloat()) }
+
+        val mine = handOf(human).map { it.card }
+        val tail = mine.filter { it in fresh }
+        val base = mine.filter { it !in tail }
+        fun row(cs: List<Card>) = cs.forEachIndexed { i, c -> out[c] = Slot(300f + i * 80f, 745f, 136f, 10f + i) }
+        if (!revealed) {
+            row(mine)
+        } else when (sort) {
+            // BEST: combos (green), then the most useful two-card pairs (gray), rest sorted by rank.
+            SortMode.BEST -> bestArrangement(base).let { a ->
+                val order = { gs: List<List<Card>> -> gs.map { g -> arranged(g, byRank) }.sortedWith { x, y -> byRank.compare(x[0], y[0]) } }
+                placeGrouped(out, base, tail, order(a.melds), byRank, order(a.pairs))
+            }
+            // Suits / Ranks: combos go to the top row too (ordered by suit or by rank); the rest sorted below.
+            SortMode.SUITS -> orderedGroups(base, bySuit).let { g ->
+                placeGrouped(out, base, tail, g, bySuit, looseGroups(base, g.flatten().toSet(), true, bySuit))
+            }
+            SortMode.RANKS -> placeGrouped(out, base, tail, orderedGroups(base, byRank), byRank)   // gray pairs are SUITS only
+        }
+
+        for (p in 0..2) {
+            var x = MELD_ORIGIN[p].x
+            melds[p].forEach { m ->
+                m.cards.forEachIndexed { k, c -> out[c] = Slot(x + k * MELD_STEP, MELD_ORIGIN[p].y, MELD_W, 20f + k) }
+                x += MELD_W + (m.cards.size - 1) * MELD_STEP + MELD_GAP
+            }
+        }
+
+        val n = dumped.size
+        val vStep = minOf(VIEW_PILE_W * 0.5f, (VIEW_PILE_MAX - VIEW_PILE_W) / maxOf(1, n - 1)).coerceAtLeast(14f)
+        dumped.forEachIndexed { i, (c, _) ->
+            out[c] = if (viewing) Slot(VIEW_PILE_X + i * vStep, VIEW_DUMP_Y, VIEW_PILE_W, 30f + i, pink = i == n - 1) else when (n - 1 - i) {
+                0 -> Slot(984f, 380f, STOCK_W, 30f)
+                1 -> Slot(974f, 386f, STOCK_W, 29f, -9f)
+                else -> Slot(994f, 376f, STOCK_W, 28f, 7f)
+            }
+        }
+        // A dumped joker on its way back into the deck sits on top of the stock pile.
+        sprites.values.filter { it.zone == Zone.InStock }.forEach { out[it.card] = Slot(STOCK_POS.x, STOCK_POS.y, STOCK_W, 31f) }
+        return out
+    }
+}
+
+/** Plays one animation per engine event; the controller waits for each to finish. */
+class TongitsTableUi(
+    private val s: TableState,
+    private val onResult: (GameResult) -> Unit = {},
+    private val payout: (GameResult) -> Boolean = { false },
+) : TableUi {
+
+    private var dealing = false
+
+    private fun put(card: Card, zone: Zone, up: Boolean, deal: Boolean = false, flightMs: Int = 0) {
+        val old = s.sprites[card]
+        s.sprites[card] = Sprite(card, zone, up, old?.seq ?: s.seq++, old?.spawn ?: STOCK_POS, deal, flightMs)
+    }
+
+    private var dealCount = 0
+    private var dealStart = 0L
+
+    /**
+     * Moment (ms after the first card) each card leaves the deck. The gaps shrink steadily (slow -> fast), and they
+     * are scaled so that the LAST card lands exactly DEAL_MS after the first one left: the same length as the sound.
+     */
+    private val dealAt: DoubleArray = run {
+        val last = 300.0                                   // the last card's flight
+        val n = DEAL_CARDS - 1                             // gaps between launches
+        val r = Math.pow(0.25, 1.0 / (n - 1))              // last gap = 1/4 of the first
+        var sum = 0.0; var g = 1.0
+        repeat(n) { sum += g; g *= r }
+        val g0 = (DEAL_MS - last) / sum
+        val at = DoubleArray(DEAL_CARDS)
+        var gap = g0
+        for (i in 1 until DEAL_CARDS) { at[i] = at[i - 1] + gap; gap *= r }
+        at
+    }
+
+    /** Every card flies along a curve; each flight is quicker than the one before it. */
+    override suspend fun onDealt(player: Int, card: Card) {
+        val n = dealCount++
+        if (n == 0) dealStart = SystemClock.uptimeMillis()
+        val flight = (650 - 350.0 * n / (DEAL_CARDS - 1)).toInt().coerceIn(300, 650)
+        put(card, Zone.InHand(player), false, deal = true, flightMs = flight)
+        s.stockCount--
+        if (!dealing) { dealing = true; SoundFx.stopResult(); SoundFx.dealing() }   // one clip for the whole deal
+        if (n + 1 < DEAL_CARDS) {                    // wait for the next card's launch time, so the deal never drifts
+            val wait = dealStart + dealAt[n + 1].toLong() - SystemClock.uptimeMillis()
+            delay(wait.coerceAtLeast(0L))
+        }
+    }
+
+    override suspend fun onDrew(player: Int, card: Card, fromDiscard: Boolean) {
+        if (fromDiscard) {
+            val fromYou = s.dumped.any { it.first == card && it.second == s.human }   // you dumped the card they're taking
+            s.dumped.removeAll { it.first == card }
+            s.say(player, if (fromYou) Say.TAKE_YOURS else Say.TAKE)
+            if (player == s.human) s.fresh.add(card)   // focus lands on the card you took
+            put(card, Zone.InHand(player), player == s.human)
+            delay(300)
+        } else {
+            put(card, Zone.InHand(player), false)
+            s.stockCount--
+            SoundFx.draw()
+            if (player == s.human) {
+                s.fresh.add(card)
+                delay(480); SoundFx.flip(); put(card, Zone.InHand(player), true); delay(300)  // arrive, then flip
+            } else delay(520)
+        }
+        if (player == s.human) s.phase = Phase.ACT
+    }
+
+    override suspend fun onMelded(player: Int, meld: Meld) {
+        val idx = s.melds[player].size
+        s.melds[player].add(meld)
+        meld.cards.forEach { c -> put(c, Zone.InMeld(player, idx), true); s.selected.remove(c); s.fresh.remove(c) }
+        SoundFx.dropMeld()
+        s.meldRect(player, idx).let { r -> s.effect(FxKind.FIRE, r.center, r.width, r.height, 500L) }   // flames only once the meld has landed (cards fly ~430 ms)
+        s.say(player, Say.MELD)
+        delay(600)
+    }
+
+    override suspend fun onSapawed(player: Int, target: Int, meldIndex: Int, card: Card) {
+        val old = s.melds[target][meldIndex]
+        s.melds[target][meldIndex] = Meld.of(old.cards + card)
+        put(card, Zone.InMeld(target, meldIndex), true)
+        SoundFx.sapaw()
+        s.slots()[card]?.let { sl -> s.effect(FxKind.SAPAW, Offset(sl.x + sl.w / 2, sl.y + sl.w * 0.7f), sl.w, sl.w * 1.4f, 450L) }
+        if (player != s.human) s.say(player, Say.SAPAW) else s.say(target, Say.SAPAWED)
+        s.selected.remove(card); s.fresh.remove(card)
+        delay(550)
+    }
+
+    override suspend fun onDiscarded(player: Int, card: Card, toDeck: Boolean) {
+        if (toDeck) {
+            // A joker goes back into the deck: it flies face down onto the stock and the deck count goes up.
+            s.selected.remove(card); s.fresh.remove(card)
+            put(card, Zone.InStock, false)
+            s.stockCount++
+            SoundFx.dump()
+            delay(600)
+            s.sprites.remove(card)              // from now on it is just one more card in the deck
+            return
+        }
+        s.dumped.add(card to player)
+        put(card, Zone.OnPile, true)
+        SoundFx.dump()
+        if (kotlin.random.Random.nextInt(4) == 0) s.say(player, Say.QUIP)
+        s.selected.remove(card); s.fresh.remove(card)
+        delay(600)
+    }
+
+    override suspend fun onFightCalled(player: Int, challengers: List<Int>) {
+        val who = if (challengers.isEmpty()) "everyone folded" else challengers.joinToString { s.names[it] } + " challenge"
+        s.banner = "${s.names[player]} calls FIGHT: $who"
+        // Your own fight clip plays the moment you press FIGHT, the opponent's with the fight dialog, your fold when you tap FOLD.
+        // If an opponent called but you were never asked (nothing to challenge with), there is no dialog: play their clip here.
+        if (player != s.human && !oppFightHeard) SoundFx.opponentFight()
+        oppFightHeard = false
+        s.say(player, Say.FIGHT)
+        val folded = (0..2).any { it != player && it !in challengers }
+        if (folded) {
+            delay(2000)           // let the fight call land, then the fold
+        } else delay(1600)
+    }
+
+    override suspend fun onTurnChanged(player: Int) {
+        s.turn = player
+        s.fresh.clear()
+        if (s.justDealt) {
+            s.justDealt = false
+            dealing = false
+            dealCount = 0
+            s.phase = Phase.ACT                         // the dealer starts by melding/discarding
+            s.banner = "Dealing done"
+            delay(500)
+            SoundFx.flip()
+            s.handOf(s.human).forEach { sp -> s.sprites[sp.card] = sp.copy(faceUp = true, deal = false) }   // all cards flip at the same time
+            delay(260)                                  // let the 260 ms flip finish
+            s.dealingNow = false                        // deck shrinks back to its normal size after the cards are flipped
+            delay(900)
+            s.revealed = true                           // flat row -> sorted rows
+            delay(700)
+        } else s.phase = Phase.DRAW
+        s.banner = if (player == s.human) "YOUR TURN: draw, or take the top discard" else "${s.names[player].uppercase()}'S TURN"
+        if (player == s.human) SoundFx.myTurn() else SoundFx.opponentTurn()
+    }
+
+    override suspend fun onGameOver(result: GameResult) {
+        if (result.kind == ResultKind.STOCK_EMPTY) {   // the deck ran out: "Counting Cards" for 2 seconds before the hands are shown
+            s.countingCards = true
+            delay(2600)
+            s.countingCards = false
+            delay(450)   // let the overlay fade out before the hands are revealed
+        }
+        s.sprites.values.filter { it.zone is Zone.InHand }.forEach { s.sprites[it.card] = it.copy(faceUp = true, deal = false) }
+        s.revealed = true
+        delay(2000)
+        if (result.winner == s.human) SoundFx.win() else SoundFx.lose()
+        for (p in 1..2) s.say(p, if (p == result.winner) Say.WIN else Say.LOSE)
+        val betFlight = s.burst(BET_POS, seatChipPos(result.winner), 8)   // the bet always goes to the round winner
+        var wait = betFlight.totalMs
+        if (payout(result)) {   // the second hit in a row also takes the Hitter's Pot
+            wait = maxOf(wait, s.burst(HIT_POS, seatChipPos(result.winner), 12, 250L).totalMs)
+        }
+        delay(wait)
+        onResult(result)
+        s.result = result
+    }
+
+    private var oppFightHeard = false   // the opponent-fight clip already played for the current fight (with the dialog)
+
+    override suspend fun askChallenge(caller: Int): Boolean {
+        val d = CompletableDeferred<Boolean>()
+        s.challengeCaller = caller
+        s.challenge = d
+        SoundFx.opponentFight()          // the fight dialog just appeared
+        oppFightHeard = true
+        val answer = d.await()
+        s.challenge = null
+        return answer
+    }
+}
+
+class TableViewModel(app: Application) : AndroidViewModel(app) {
+    val state = TableState()
+    private val prefs = app.getSharedPreferences("tongits", Context.MODE_PRIVATE)
+    private val players = listOf(PlayerState("You", true), PlayerState("Opponent 1"), PlayerState("Opponent 2"))
+    private var engine = TongitsEngine(players)
+    private var controller = GameController(engine, TongitsTableUi(state, ::settle, ::willPayout), viewModelScope, humanIndex = 0, styleOf = { seat -> AiStyles.of(state.cast[seat].name) })
+    private var dealer = 0   // you start the first round
+
+    /** null = the main page (pick a mode); otherwise the mode being played. */
+    var mode by mutableStateOf<GameMode?>(null)
+        private set
+
+    /** Classic keeps the original saved keys; Joker Saga has its own balance and pot. */
+    private fun key(name: String) = keyFor(mode, name)
+    private fun keyFor(m: GameMode?, name: String) = if (m == GameMode.JOKER_SAGA) "${name}_joker" else name
+
+    /** The main page's pick comes first; the bet screen opens next, and the table after that. */
+    var pendingMode by mutableStateOf<GameMode?>(null)
+        private set
+
+    fun choosePending(m: GameMode) { pendingMode = m }
+    fun cancelPending() { pendingMode = null }
+
+    /** The one balance shown on the main page and used in both modes; a balance too low to ante shows as the refill. */
+    fun balance(): Int {
+        val b = prefs.getInt("bank", START_BALANCE)
+        return if (b < stakeFor(b) * 2) START_BALANCE else b
+    }
+
+    /** The bet for the next round, from the balance. */
+    fun currentStake(): Int = stakeFor(balance())
+
+    /** The two opponents who sat down last time, so the bet screen opens on them. */
+    val lastCast: List<String> get() = (prefs.getString("last_cast", "") ?: "").split(",").filter { it.isNotBlank() }
+
+    /** Bet screen choice: sets up a fresh table for that mode, stake and two opponents, and deals the first round. */
+    fun startMode(m: GameMode, opponents: List<String>, chosenStake: Int = currentStake()) {
+        controller.stop()
+        pendingMode = null
+        state.chips = balance()
+        state.coverStake = 0
+        // The bet you picked on the bet screen, if your balance allows it; otherwise the highest one it does.
+        state.stake = if (state.chips >= needFor(chosenStake)) chosenStake else stakeFor(state.chips)
+        mode = m
+        engine = TongitsEngine(players, jokers = m.jokers)
+        controller = GameController(engine, TongitsTableUi(state, ::settle, ::willPayout), viewModelScope, humanIndex = 0, styleOf = { seat -> AiStyles.of(state.cast[seat].name) })
+        state.deckSize = if (m.jokers) 54 else 52
+        // The two opponents picked on the bet screen sit down.
+        val picked = opponents.mapNotNull { n -> ROSTER.firstOrNull { it.name == n } }.distinct().take(2)
+            .takeIf { it.size == 2 } ?: ROSTER.shuffled().take(2)
+        state.cast = listOf(YOU) + picked
+        prefs.edit().putString("last_cast", picked.joinToString(",") { it.name }).apply()
+        state.sessionStart = listOf(state.chips, oppStartFor(state.stake), oppStartFor(state.stake))
+        state.potCarry = prefs.getInt(key("pot_carry"), 0)
+        state.hitter = -1; state.hits = 0   // new opponents: the hit streak starts over
+        for (p in 1..2) state.oppChips[p] = oppStartFor(state.stake)
+        for (p in 0..2) state.roundsWon[p] = 0
+        state.round = 0
+        dealer = 0
+        newRound()
+    }
+
+    /**
+     * Change table (after a round): two different opponents from the roster sit down at random, with fresh balances
+     * and no hit streak, as when a game opens. The Hitter's Pot carries on. Then the next round is dealt.
+     */
+    fun changeTable() {
+        val sitting = state.names.drop(1)
+        val last = (prefs.getString("last_cast", "") ?: "").split(",")
+        val pool = ROSTER.filter { it.name !in sitting && it.name !in last }.ifEmpty { ROSTER.filter { it.name !in sitting } }
+        val picked = pool.shuffled().take(2)
+        state.cast = listOf(YOU) + picked
+        prefs.edit().putString("last_cast", picked.joinToString(",") { it.name }).apply()
+        for (p in 1..2) {
+            state.oppChips[p] = oppStartFor(state.stake)
+            state.roundsWon[p] = 0
+        }
+        state.sessionStart = listOf(state.sessionStart[0], oppStartFor(state.stake), oppStartFor(state.stake))
+        state.hitter = -1; state.hits = 0
+        prefs.edit().putInt(key("hitter"), -1).putInt(key("hits"), 0).apply()
+        newRound()
+    }
+
+    /** Back from the table to the main page. */
+    fun exitToMenu() {
+        controller.stop()
+        state.challenge?.complete(false)
+        state.coverStake = 0
+        mode = null
+    }
+
+    /** Every win counts as a hit: Tongits, a fight, or the deck running out. */
+    private fun isHit(r: GameResult) = true
+
+    /** True when this result is the winner's second hit in a row (so it pays out the pot). */
+    private fun willPayout(r: GameResult) = isHit(r) && r.winner == state.hitter && state.hits >= 1
+
+    /**
+     * Hitter's Pot. A "hit" is any win (Tongits, a fight, or the deck running out). Two hits in a row by the
+     * same player take the whole pot, which then resets to the 3 antes. Until then nothing is paid
+     * out: the pot carries over and the next round's antes are added on top. Someone
+     * else's win breaks the streak but does not reset the pot. The ante was paid when the round started.
+     */
+    private fun settle(r: GameResult) {
+        dealer = r.winner   // the winner deals next: first card, 13 cards, first to dump
+        val payout = willPayout(r)
+        val potBefore = state.pot
+        if (isHit(r)) {
+            if (r.winner == state.hitter) state.hits++ else { state.hitter = r.winner; state.hits = 1 }
+        } else {
+            state.hitter = -1; state.hits = 0
+        }
+        val youWon = r.winner == state.human
+        state.roundsWon[r.winner]++
+        // The bet is separate: whoever wins the round takes it, every round.
+        var delta = if (youWon) state.bet - state.stake else -state.stake
+        if (youWon) state.chips += state.bet
+        if (payout) {
+            // Two hits in a row: also take the whole Hitter's Pot, which resets to the 3 antes.
+            if (youWon) { state.chips += state.pot; delta += state.pot - state.stake } else delta -= state.stake
+            state.hitWinner = r.winner
+            state.hitter = -1; state.hits = 0
+            state.potCarry = 0
+            state.pot = state.stake * 3
+        } else {
+            delta -= state.stake   // your Hitter's ante stays in the pot, which carries over
+            state.potCarried = true
+            state.potCarry = state.pot
+        }
+        state.delta = delta
+        // Opponents pay the same antes; the winner takes the bet (and the pot on a second hit).
+        val gain = IntArray(3)
+        gain[r.winner] += state.bet
+        if (payout) gain[r.winner] += potBefore
+        for (p in 1..2) { state.oppChips[p] += gain[p]; state.seatDelta[p] = gain[p] - (state.stake * 2) }
+        state.seatDelta[0] = delta
+        // Side payments, all straight from the losers' balances (not from the bet or the Hitter's Pot):
+        //  - every ace / king you kept (in hand or laid down in melds) is paid by EACH opponent,
+        //  - every four of a kind you still hold in hand (never dropped) is paid by EACH opponent,
+        //  - a fighter who loses a FIGHT pays the winner the fight penalty.
+        // Aces/kings/fours use the same "everyone pays everyone" net, so the total always adds up to zero.
+        for (p in 0..2) {
+            val hand = state.handOf(p).map { it.card }
+            val laid = state.melds[p].flatMap { it.cards }
+            state.aceCount[p] = (hand + laid).count { it.rank == Rank.ACE }
+            state.kingCount[p] = (hand + laid).count { it.rank == Rank.KING }
+            state.quadCount[p] = hand.filter { !it.isJoker }.groupBy { it.rank }.count { it.value.size == 4 }
+        }
+        val aceTotal = state.aceCount.sum()
+        val kingTotal = state.kingCount.sum()
+        val quadTotal = state.quadCount.sum()
+        val fightLosers = if (r.kind == ResultKind.FIGHT) r.fighters.filter { it != r.winner } else emptyList()
+        for (p in 0..2) {
+            state.aceNet[p] = state.aceValue * (3 * state.aceCount[p] - aceTotal)
+            state.kingNet[p] = state.kingValue * (3 * state.kingCount[p] - kingTotal)
+            state.quadNet[p] = state.quadValue * (3 * state.quadCount[p] - quadTotal)
+            state.fightNet[p] = when {
+                p == r.winner -> state.fightPenalty * fightLosers.size
+                p in fightLosers -> -state.fightPenalty
+                else -> 0
+            }
+            val net = state.aceNet[p] + state.kingNet[p] + state.quadNet[p] + state.fightNet[p]
+            state.seatDelta[p] += net
+            if (p == state.human) { state.chips += net; state.delta += net } else state.oppChips[p] += net
+        }
+        if (state.chips < 0) state.chips = 0
+        for (p in 1..2) if (state.oppChips[p] < 0) state.oppChips[p] = 0
+        prefs.edit().putInt("bank", state.chips).putInt(key("pot_carry"), state.potCarry)
+            .putInt(key("hitter"), state.hitter).putInt(key("hits"), state.hits).apply()
+    }
+
+    /**
+     * An opponent who can't cover the next bet leaves the table and a new character from the roster sits down in the
+     * seat with fresh chips (a new player, so no old streak or round count). Returns a message about who swapped, or null.
+     */
+    private fun replaceBrokeOpponents(): String? {
+        val cast = state.cast.toMutableList()
+        val notes = mutableListOf<String>()
+        for (p in 1..2) {
+            if (state.oppChips[p] >= state.stake * 2) continue
+            val next = ROSTER.filter { r -> cast.none { it.name == r.name } }.randomOrNull() ?: continue   // nobody free: old refill applies
+            notes += "${cast[p].name} is out of chips, ${next.name} sits down"
+            cast[p] = next
+            state.oppChips[p] = oppStartFor(state.stake)
+            state.roundsWon[p] = 0
+            state.sessionStart = state.sessionStart.toMutableList().also { it[p] = oppStartFor(state.stake) }
+            if (state.hitter == p) {
+                state.hitter = -1; state.hits = 0
+                prefs.edit().putInt(key("hitter"), -1).putInt(key("hits"), 0).apply()
+            }
+        }
+        if (notes.isEmpty()) return null
+        state.cast = cast
+        prefs.edit().putString("last_cast", cast.drop(1).joinToString(",") { it.name }).apply()
+        return notes.joinToString(" · ")
+    }
+
+    /** The bet stays the one you picked. If you can't cover it anymore, a dialog sends you back to the 100 game first. */
+    fun newRound() {
+        if (state.chips < state.stake * 2 && state.stake > DEFAULT_STAKE) {
+            state.coverStake = state.stake
+            state.coverRefill = state.chips < DEFAULT_STAKE * 2
+            state.viewing = false
+            return
+        }
+        startRound()
+    }
+
+    /** The dialog's OK: drop to the 100 bet game (refilling the chips if even that can't be covered) and deal. */
+    fun confirmCover() {
+        if (state.coverStake == 0) return
+        state.coverStake = 0
+        state.stake = DEFAULT_STAKE
+        startRound()
+    }
+
+    private fun startRound() {
+        state.reset()
+        state.round++
+        var refilled = false
+        if (state.chips < state.stake * 2) { state.chips = START_BALANCE; refilled = true }   // out of chips at the 100 game: refill 1,000
+        val swapped = replaceBrokeOpponents()
+        state.chips -= state.stake * 2
+        for (p in 1..2) {
+            if (state.oppChips[p] < state.stake * 2) state.oppChips[p] = oppStartFor(state.stake)   // broke with nobody to swap in: refill
+            state.oppChips[p] -= state.stake * 2
+        }
+        val note = listOfNotNull(
+            if (refilled) "Out of chips: refilled ${START_BALANCE}" else null,
+            swapped,
+        ).joinToString(" · ")
+        if (note.isNotEmpty()) flash(note)
+        for (p in 0..2) {
+            state.burst(seatChipPos(p), BET_POS, 5, p * 250L)         // everyone bets the stake
+            state.burst(seatChipPos(p), HIT_POS, 5, p * 250L + 120L)  // and adds the stake to the Hitter's Pot
+        }
+        state.pot = state.potCarry + state.stake * 3   // carried Hitter's Pot + everyone's stake
+        prefs.edit().putInt("bank", state.chips).apply()
+        controller.start(dealer)
+    }
+
+    private fun flash(msg: String) {
+        state.banner = msg
+        viewModelScope.launch { delay(1800); if (state.banner == msg) state.banner = null }
+    }
+
+    private fun act(a: Action) {
+        viewModelScope.launch {
+            if (controller.submit(a)) state.selected.clear() else flash("That move isn't allowed right now")
+        }
+    }
+
+    fun toggle(c: Card) { SoundFx.select(); if (!state.selected.remove(c)) state.selected.add(c) }
+    fun draw() = act(Action.DrawStock)
+    fun fight() {
+        val me = players[state.human]
+        if (state.turn == state.human && state.phase == Phase.DRAW && state.result == null) {
+            if (me.melds.isEmpty()) { flash("You need a meld on the table to start a fight"); return }
+            if (me.burned) { flash("Your meld was sapawed - no fighting this turn"); return }
+            SoundFx.fight()   // you called the fight
+        }
+        act(Action.CallFight)
+    }
+
+    fun take() {
+        if (state.selected.size < 2) flash("Pick 2-3 cards that make a meld with the top discard") else act(Action.TakeDiscard(state.selected.toList()))
+    }
+
+    /** Meld / sapaw / discard only work after you draw; say so instead of a vague "not allowed". */
+    private fun needsDraw(what: String): Boolean {
+        if (state.turn == state.human && state.phase == Phase.DRAW && state.result == null) {
+            flash("Draw a card first, then $what"); return true
+        }
+        return false
+    }
+
+    /** Sapaw is mandatory for the card you dump: if the card you picked to discard fits a meld, refuse. */
+    private fun selectMandatorySapaw(): Boolean {
+        val c = state.selected.singleOrNull() ?: return false
+        if (players.any { pl -> pl.melds.any { it.canSapaw(c) } }) {
+            flash("That card fits a meld - sapaw it instead of discarding")
+            return true   // the card stays selected, so SAPAW works right away
+        }
+        return false
+    }
+
+    fun meld() {
+        if (needsDraw("meld")) return
+        if (state.selected.any { it.isJoker }) { flash("Joker combos stay in your hand - they can't be dropped"); return }
+        val cards = state.selected.toList().ifEmpty { bestMelds(players[0].hand).firstOrNull { m -> m.none { it.isJoker } } ?: emptyList() }
+        if (cards.isEmpty()) flash("No meld to lay down") else act(Action.MeldCards(cards))
+    }
+
+    /** Order in which [sel] can be added one by one to a meld of [base], or null if they don't all fit. */
+    private fun sapawOrder(base: List<Card>, sel: List<Card>): List<Card>? {
+        var cur = base
+        val rem = sel.toMutableList()
+        val out = ArrayList<Card>()
+        while (rem.isNotEmpty()) {
+            val c = rem.firstOrNull { Meld.isValid(cur + it) } ?: return null
+            out.add(c); rem.remove(c); cur = cur + c
+        }
+        return out
+    }
+
+    /** Sapaws every selected card onto the first meld that accepts all of them. */
+    fun sapaw() {
+        if (needsDraw("sapaw")) return
+        val sel = state.selected.toList()
+        if (sel.isEmpty()) { flash("Select one or more cards to sapaw"); return }
+        val options = ArrayList<SapawOption>()
+        for ((p, pl) in players.withIndex()) for ((i, m) in pl.melds.withIndex()) {
+            val order = sapawOrder(m.cards, sel) ?: continue
+            options.add(SapawOption(p, i, order))
+        }
+        when {
+            options.isEmpty() -> flash(if (sel.size == 1) "No meld takes that card" else "Those cards don't all fit one meld")
+            options.size == 1 -> runSapaw(options[0])
+            else -> state.sapawChoice = options   // more than one meld fits: you choose
+        }
+    }
+
+    /** After a round: hide the result, open every hand and let you look at the whole table. */
+    fun viewTable() {
+        state.deckList = engine.stock.reversed()   // next card to draw first
+        state.viewing = true
+        for (p in 0..2) state.handOf(p).forEach { sp -> state.sprites[sp.card] = sp.copy(faceUp = true, deal = false) }
+    }
+
+    /** Opens the cards still left in the deck, next card to draw first. */
+    fun openDeck() {
+        state.deckList = engine.stock.reversed()
+        state.showDeck = true
+    }
+
+    fun chooseSapaw(o: SapawOption) {
+        state.sapawChoice = null
+        runSapaw(o)
+    }
+
+    private fun runSapaw(o: SapawOption) {
+        viewModelScope.launch {
+            for (c in o.order) if (!controller.submit(Action.Sapaw(c, o.p, o.i))) break
+            state.selected.clear()
+        }
+    }
+
+    fun discard() {
+        if (needsDraw("discard")) return
+        if (state.turn == state.human && selectMandatorySapaw()) return
+        val c = state.selected.singleOrNull()
+        if (c == null) flash("Select one card to discard") else act(Action.Discard(c))
+    }
+
+    /** Remote number keys: 0 = open/close dumped cards, 1 = cycle sort, 2 draw, 3 take, 4 meld, 5 sapaw, 6 discard. Returns true if handled. */
+    fun hotkey(keyCode: Int): Boolean {
+        if (mode == null) return false   // main page: number keys do nothing
+        if (keyCode == KeyEvent.KEYCODE_7 || keyCode == KeyEvent.KEYCODE_NUMPAD_7) {   // 7 = voices on/off
+            Speech.enabled = !Speech.enabled
+            if (!Speech.enabled) Speech.stop()
+            prefs.edit().putBoolean("voice", Speech.enabled).apply()
+            flash(if (Speech.enabled) "Voices on" else "Voices off")
+            return true
+        }
+        val n = when (keyCode) {
+            KeyEvent.KEYCODE_0, KeyEvent.KEYCODE_NUMPAD_0 -> 0
+            in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_6 -> keyCode - KeyEvent.KEYCODE_0
+            in KeyEvent.KEYCODE_NUMPAD_1..KeyEvent.KEYCODE_NUMPAD_6 -> keyCode - KeyEvent.KEYCODE_NUMPAD_0
+            else -> return false
+        }
+        val s = state
+        if (n == 0) {
+            if (s.result == null && s.challenge == null && s.sapawChoice == null) s.showDumped = !s.showDumped
+            return true
+        }
+        if (s.result != null || s.challenge != null || s.showDumped || s.sapawChoice != null) return true
+        when (n) {
+            1 -> {
+                s.sort = when (s.sort) { SortMode.BEST -> SortMode.SUITS; SortMode.SUITS -> SortMode.RANKS; SortMode.RANKS -> SortMode.BEST }
+                s.fresh.clear()
+            }
+            2 -> draw()
+            3 -> take()
+            4 -> meld()
+            5 -> sapaw()
+            6 -> discard()
+        }
+        return true
+    }
+
+    /** Long-press OK: call FIGHT, but only when it is actually your draw phase. */
+    fun fightIfPossible(): Boolean {
+        val s = state
+        val ok = mode != null && s.turn == s.human && s.result == null && s.challenge == null && !s.showDumped &&
+            s.revealed && s.phase == Phase.DRAW
+        if (ok) fight()
+        return ok
+    }
+
+    fun answerChallenge(challenge: Boolean) {
+        if (!challenge && state.challenge != null) SoundFx.fold()   // you folded
+        state.challenge?.complete(challenge)
+    }
+}

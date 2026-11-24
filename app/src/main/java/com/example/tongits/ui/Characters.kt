@@ -1,0 +1,198 @@
+package com.example.tongits.ui
+
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+
+/** A player's look. Profile pictures are anime faces in assets/avatars (named after the player, lowercase); the drawn face is only a fallback. */
+class Persona(
+    val name: String,
+    val bg: Long, val skin: Long, val hair: Long, val shirt: Long,
+    val style: Int,                  // 0 = short, 1 = long, 2 = bun, 3 = cap, 4 = bald, 5 = afro
+    val beard: Boolean = false,
+    val glasses: Boolean = false,
+    val family: Boolean = true,      // family members chat warmly; everyone else trash-talks like a casino regular
+)
+
+val YOU = Persona("You", 0xFF3A2F6B, 0xFFE0AC69, 0xFF2B1B10, 0xFFF2C14E, 0)
+
+/** The opponents: the family first, then the casino regulars. Two sit with you each time the game opens (never the same two as last time). */
+val ROSTER = listOf(
+    Persona("Merly", 0xFF5E2A4A, 0xFFE0AC69, 0xFF3A2A22, 0xFFE8639A, 2, glasses = true),            // mother
+    Persona("Carlos", 0xFF1F3A6B, 0xFFC68642, 0xFF2B2B2B, 0xFF3B82F6, 0, beard = true),            // father
+    Persona("Lwrnz", 0xFF1E4D3A, 0xFFF1C27D, 0xFF111111, 0xFFEF8A2E, 3),                           // 22-year-old guy
+    Persona("Magda", 0xFF3B2A5E, 0xFFFFDBAC, 0xFF4A2C17, 0xFF8E5CD6, 1),                           // girl
+    Persona("Mizche", 0xFF5E3A2A, 0xFF8D5524, 0xFF111111, 0xFFF2C14E, 5),                          // girl
+    Persona("Kaylot", 0xFF1F5E5E, 0xFFE0AC69, 0xFF7A3E1D, 0xFF2E9B5F, 2),                          // girl
+    Persona("Bogsie", 0xFF4B3A5C, 0xFFE0AC69, 0xFFBDBDBD, 0xFFD98BB0, 2, glasses = true),   // grandmother (lola)
+
+    // Not family: casino regulars with their own (cheekier, trash-talking) way of speaking.
+    Persona("Dante", 0xFF3A3A1F, 0xFFC68642, 0xFF9AA5B1, 0xFFB8860B, 4, beard = true, glasses = true, family = false),   // old casino hand
+    Persona("Jolo", 0xFF1F2A5E, 0xFF8D5524, 0xFF111111, 0xFF9AA5B1, 3, beard = true, family = false),                    // street-smart
+    Persona("Vic", 0xFF2A2A3A, 0xFFFFDBAC, 0xFF2B1B10, 0xFF5E6B8A, 0, glasses = true, family = false),                   // lawyer
+    Persona("Tonyo", 0xFF1F5E3A, 0xFFE0AC69, 0xFF111111, 0xFFEF8A2E, 4, family = false),                                 // coach
+    Persona("Lea", 0xFF2A5E5E, 0xFFE0AC69, 0xFF3A1F10, 0xFF1AA6A6, 2, glasses = true, family = false),                   // nurse
+)
+
+/** What an opponent says out loud (shown in a speech bubble next to them). */
+enum class Say { TAKE, TAKE_YOURS, MELD, SAPAW, SAPAWED, FIGHT, WIN, LOSE, QUIP }
+
+private val baseLines = mapOf(
+    Say.TAKE to listOf("Akin 'to! 😏", "Salamat sa dump! 😋", "Salamat, ha! 😎"),
+    Say.MELD to listOf("Meld! 🔥", "Ayan, baba! 😎", "Tingnan mo 'to! ✨"),
+    Say.SAPAW to listOf("Sapaw! 😈", "Dagdag lang! 😜", "Sakto! 👌"),
+    Say.SAPAWED to listOf("Hala, nasapaw! 😅", "Aray ko! 🙈", "Sapaw ka, ha! 😤"),
+    Say.FIGHT to listOf("LABAN! 💪", "Laban tayo! 😤", "Kaya mo 'to? 😏"),
+    Say.WIN to listOf("Panalo! 🎉", "Ako na naman! 😎", "Ang dali lang! 🏆"),
+    Say.LOSE to listOf("Aray! 😭", "Sayang! 😩", "Bawi ako sa susunod! 😤"),
+    Say.QUIP to listOf("Hmm... 🤔", "Ang hirap nito! 😅", "Sana swertihin! 🍀"),
+)
+
+/** Non-family opponents use these instead: cheeky casino trash talk, not warm family chat. */
+private val rivalLines = mapOf(
+    Say.TAKE to listOf("Akin na 'to! 😏", "Salamat sa regalo! 🎁", "Dinump mo? Akin na! 🤑"),
+    Say.MELD to listOf("Cha-ching! 💰", "Ayan, nailatag na! 🃏", "Iyak ka na! 😎"),
+    Say.SAPAW to listOf("Libre lang 'to! 🏠", "Dagdag ko lang, ha! 😈", "Sapaw ka! 😜"),
+    Say.SAPAWED to listOf("Ang tapang mo, ha... 🧐", "Hindi 'yan maganda! 😒", "Tatandaan ko 'yan. 😠"),
+    Say.FIGHT to listOf("Ipakita mo ang kaya mo! 🥊", "Mag-fold ka na o harapin mo ako! 😤", "Taya na lahat! 🔥"),
+    Say.WIN to listOf("Bayad na! 💸", "Ang dali lang! 🥱", "Ako ang bahay, ako ang panalo. 🏆"),
+    Say.LOSE to listOf("Dinaya 'to! 🙄", "Swerte lang 'yan! 😒", "Sa susunod, akin ka na! 😤"),
+    Say.QUIP to listOf("Poker face muna. 😐", "Interesante... 🧐", "Swerte ka ba ngayon? 🍀"),
+)
+
+/** Each character adds a few lines in their own voice. */
+private val flavor: Map<String, Map<Say, List<String>>> = mapOf(
+    "Merly" to mapOf(
+        Say.TAKE to listOf("Anak, akin na 'yan! 😘"), Say.WIN to listOf("Nanay ang panalo! 👩‍👧"),
+        Say.LOSE to listOf("Naku, anak! 😅"), Say.QUIP to listOf("Kumain ka na ba? 🍚"),
+    ),
+    "Carlos" to mapOf(
+        Say.FIGHT to listOf("Laban, anak! 💪"), Say.WIN to listOf("Tatay mo 'to! 😎"),
+        Say.QUIP to listOf("Diskarte lang 'yan! 🤓"), Say.LOSE to listOf("Hay, bawi ako! 😤"),
+    ),
+    "Lwrnz" to mapOf(
+        Say.WIN to listOf("Easy lang 😎🔥"), Say.FIGHT to listOf("Tara na! 🚀"),
+        Say.LOSE to listOf("Rematch tayo! 😤"), Say.QUIP to listOf("Pre... 😅"),
+    ),
+    "Magda" to mapOf(
+        Say.WIN to listOf("Yehey! 💃✨"), Say.LOSE to listOf("Hmp! 😤💔"),
+        Say.QUIP to listOf("Kinakabahan ako! 🙈"),
+    ),
+    "Mizche" to mapOf(
+        Say.WIN to listOf("Panalo, mga bes! 💅🎉"), Say.LOSE to listOf("Charot, next! 🤪"),
+        Say.QUIP to listOf("Wait, nag-iisip! 🧠"),
+    ),
+    "Kaylot" to mapOf(
+        Say.WIN to listOf("Yehey, panalo! 🥳"), Say.LOSE to listOf("Hala, ayoko na! 😭"),
+        Say.QUIP to listOf("Hala, kaba! 😬"),
+    ),
+    "Dante" to mapOf(
+        Say.WIN to listOf("Apatnapung taon na ako sa mesa. 🎰"), Say.LOSE to listOf("Swerte ng baguhan, iho. 😏"),
+        Say.QUIP to listOf("Naamoy ko ang bluff mo. 👃"), Say.FIGHT to listOf("Tara, bata. 😎"),
+    ),
+    "Jolo" to mapOf(
+        Say.WIN to listOf("Pre, ang bilis ko! ⚡"), Say.LOSE to listOf("Pasensya na, pre. 🤝😤"),
+        Say.QUIP to listOf("Diskarte ng kalye. 😏"), Say.FIGHT to listOf("Sige, pustahan! 💵"),
+    ),
+    "Vic" to mapOf(
+        Say.WIN to listOf("Ang hatol ng korte: panalo ako. ⚖️"), Say.LOSE to listOf("Mag-aapela ako. 📜"),
+        Say.SAPAWED to listOf("Tutol ako! 🧑‍⚖️"), Say.QUIP to listOf("Pinag-aaralan ko pa... 🧐"),
+    ),
+    "Tonyo" to mapOf(
+        Say.WIN to listOf("Ganyan ang laro! 📣🏆"), Say.LOSE to listOf("Balik sa training! 🏋️"),
+        Say.QUIP to listOf("Tutok lang, tutok lang! 📣"), Say.MELD to listOf("Laro ng taon 'yan! 🙌"),
+    ),
+    "Lea" to mapOf(
+        Say.WIN to listOf("Utos ng doktor: panalo ako. 🩺"), Say.LOSE to listOf("Huminga ka nang malalim... 😮‍💨"),
+        Say.QUIP to listOf("Tingnan natin ang pulso mo, ha. 💓"), Say.SAPAWED to listOf("Ang sakit niyon! 🩹"),
+    ),
+)
+
+/** Bogsie, the grandmother, speaks only Tagalog in her own gentle voice. Her lines never mix with the shared ones. */
+private val bogsieLines = mapOf(
+    Say.TAKE to listOf("Akin na 'yan, apo! \uD83D\uDE0A", "Salamat sa ibinigay mo, apo! \uD83E\uDD70"),
+    Say.MELD to listOf("Ayan, nailatag ko na! \uD83D\uDE0A", "Tingnan mo 'to, apo! \uD83E\uDD70"),
+    Say.SAPAW to listOf("Dagdag ko dito, apo! \uD83D\uDE0A", "Sakto dito, apo! \uD83E\uDD70"),
+    Say.SAPAWED to listOf("Ay naku, nasapawan ako! \uD83D\uDE05", "Naku, nakakahiya naman! \uD83D\uDE05"),
+    Say.FIGHT to listOf("Sige, subukan natin, apo! \uD83D\uDE0A", "Sige, laban tayo! \uD83D\uDCAA"),
+    Say.WIN to listOf("Nanalo ako! Salamat sa Diyos! \uD83D\uDE4F", "Ay, panalo ako! Ang saya-saya! \uD83E\uDD70", "Panalo ako, apo! \uD83C\uDF89"),
+    Say.LOSE to listOf("Ay, natalo ako. Sayang! \uD83D\uDE05", "Ayos lang, bawi na lang sa susunod! \uD83E\uDD70"),
+    Say.QUIP to listOf("Hmm, ano kaya 'to? \uD83E\uDD14", "Kumain ka na ba, apo? \uD83C\uDF5A", "Ingat ka sa laro, apo! \uD83D\uDE4F"),
+)
+
+/** When an opponent takes the card YOU dumped. */
+private val takeYoursLines = listOf("Kaulaga mo 'to! Salamat, hahaha! 😂", "Salamat hahaha! 🤣", "Kaulaga mo 'yan, salamat! 😆", "Salamat sa dump mo, hahaha! 😝")
+private val bogsieTakeYours = listOf("Salamat, apo, hahaha! 🥰", "Kaulaga mo 'to, apo! Salamat! 😆")
+
+fun Persona.line(k: Say): String =
+    if (k == Say.TAKE_YOURS) (if (name == "Bogsie") bogsieTakeYours else takeYoursLines).random()
+    else if (name == "Bogsie") (bogsieLines[k] ?: emptyList()).random()
+    else (((if (family) baseLines else rivalLines)[k] ?: emptyList()) + (flavor[name]?.get(k) ?: emptyList())).random()
+
+/** Anime profile pictures in assets/avatars/<name>.jpg (192x192). Each is decoded once and kept, so drawing is cheap on a TV. */
+private val avatarCache = HashMap<String, ImageBitmap?>()
+
+@Composable
+private fun rememberAvatar(name: String): ImageBitmap? {
+    val ctx = LocalContext.current
+    return remember(name) {
+        avatarCache.getOrPut(name) {
+            try {
+                ctx.assets.open("avatars/${name.lowercase()}.jpg").use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+            } catch (_: Exception) { null }
+        }
+    }
+}
+
+@Composable
+fun Portrait(c: Persona, modifier: Modifier = Modifier) {
+    val avatar = rememberAvatar(c.name)
+    if (avatar != null) {
+        Image(avatar, c.name, modifier.clipToBounds(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
+        return
+    }
+    // No picture file for this name: fall back to the drawn face.
+    Canvas(modifier.clipToBounds()) {
+        val w = size.width
+        val h = size.height
+        val skin = Color(c.skin)
+        val shade = skin.copy(red = skin.red * 0.85f, green = skin.green * 0.85f, blue = skin.blue * 0.85f)
+        val hair = Color(c.hair)
+        val dark = Color(0xFF1A1210)
+        drawRect(Color(c.bg))
+        if (c.style == 5) drawCircle(hair, w * .30f, Offset(w * .5f, h * .36f))
+        if (c.style == 1) drawRoundRect(hair, Offset(w * .22f, h * .22f), Size(w * .56f, h * .62f), CornerRadius(w * .2f))
+        drawRoundRect(Color(c.shirt), Offset(w * .12f, h * .70f), Size(w * .76f, h * .6f), CornerRadius(w * .3f))
+        drawRect(shade, Offset(w * .42f, h * .56f), Size(w * .16f, h * .18f))
+        drawOval(skin, Offset(w * .29f, h * .20f), Size(w * .42f, h * .46f))
+        if (c.style != 4) drawArc(hair, 180f, 180f, true, Offset(w * .27f, h * .16f), Size(w * .46f, h * .34f))
+        if (c.style == 3) {
+            drawArc(Color(c.shirt), 180f, 180f, true, Offset(w * .26f, h * .14f), Size(w * .48f, h * .30f))
+            drawRoundRect(Color(c.shirt), Offset(w * .26f, h * .29f), Size(w * .60f, h * .05f), CornerRadius(w * .02f))
+        }
+        if (c.style == 2) drawCircle(hair, w * .10f, Offset(w * .5f, h * .14f))
+        if (c.beard) drawArc(hair, 0f, 180f, true, Offset(w * .31f, h * .36f), Size(w * .38f, h * .30f))
+        drawCircle(dark, w * .028f, Offset(w * .41f, h * .42f))
+        drawCircle(dark, w * .028f, Offset(w * .59f, h * .42f))
+        if (c.glasses) {
+            drawCircle(dark, w * .065f, Offset(w * .41f, h * .42f), style = Stroke(w * .012f))
+            drawCircle(dark, w * .065f, Offset(w * .59f, h * .42f), style = Stroke(w * .012f))
+            drawLine(dark, Offset(w * .475f, h * .42f), Offset(w * .525f, h * .42f), w * .012f)
+        }
+        drawArc(Color(0xFF8A2F2F), 20f, 140f, false, Offset(w * .42f, h * .50f), Size(w * .16f, h * .09f), style = Stroke(w * .018f))
+    }
+}

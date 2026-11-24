@@ -1,0 +1,150 @@
+package com.example.tongits.game
+
+import kotlin.math.abs
+import kotlin.random.Random
+
+/** How one opponent plays. Every number is a dial, so a new character is just a new row in [AiStyles]. */
+class AiStyle(
+    val label: String,                 // shown under the opponent's name
+    val fightAt: Int,                  // calls FIGHT when their hand value is this low or lower (needs a meld on the table)
+    val challengeAt: Int,              // accepts someone else's fight when their hand value is this low or lower
+    val bluff: Float = 0f,             // chance to fight anyway when the hand is up to 6 points above fightAt
+    val takeChance: Float = 1f,        // chance to take the top discard when it makes a meld
+    val meldChance: Float = 1f,        // chance per move to lay down a meld they hold (low = hides melds, aims for a surprise Tongits)
+    val sapawChance: Float = 1f,       // chance to sapaw when they can (a card that fits a meld must be sapawed if nothing else can be dumped)
+    val burnFirst: Boolean = false,    // sapaw on OTHER players' melds first (this stops them from fighting) instead of their own
+    val pointWeight: Int = 1,          // discard: how much heavy cards (J/Q/K, 10) are wanted gone
+    val synergyWeight: Int = 4,        // discard: how much cards that go with their hand are kept
+    val caution: Int = 0,              // discard: how much cards close to the opponents' melds are kept back (safer dumps)
+    val noise: Int = 0,                // discard: random wobble, makes a player unpredictable
+)
+
+/** The playstyle of each character (by name). Anyone not listed plays [BALANCED]. */
+object AiStyles {
+    val BALANCED = AiStyle("Balanced", fightAt = 7, challengeAt = 14)
+
+    private val byName: Map<String, AiStyle> = mapOf(
+        // Family
+        "Merly" to AiStyle("Careful", fightAt = 5, challengeAt = 9, takeChance = 0.6f, sapawChance = 0.5f, caution = 3),
+        "Carlos" to BALANCED,
+        "Lwrnz" to AiStyle("Rusher", fightAt = 11, challengeAt = 17, bluff = 0.1f, burnFirst = true, pointWeight = 2, synergyWeight = 3),
+        "Magda" to AiStyle("Hoarder", fightAt = 4, challengeAt = 12, meldChance = 0.35f, sapawChance = 0.3f, synergyWeight = 7),
+        "Mizche" to AiStyle("Gambler", fightAt = 8, challengeAt = 20, bluff = 0.3f, takeChance = 0.8f, meldChance = 0.8f, sapawChance = 0.7f, noise = 6),
+        "Kaylot" to AiStyle("Nervous", fightAt = 4, challengeAt = 7, takeChance = 0.5f, sapawChance = 0.5f, caution = 4),
+        "Bogsie" to AiStyle("Bully", fightAt = 9, challengeAt = 16, bluff = 0.1f, burnFirst = true, pointWeight = 2),
+        // Casino regulars
+        "Dante" to AiStyle("Patient", fightAt = 6, challengeAt = 11, takeChance = 0.8f, meldChance = 0.5f, burnFirst = true, caution = 4),
+        "Jolo" to AiStyle("Opportunist", fightAt = 8, challengeAt = 14, bluff = 0.15f, burnFirst = true, caution = 2),
+        "Vic" to AiStyle("Calculator", fightAt = 7, challengeAt = 10, takeChance = 0.7f, sapawChance = 0.7f, synergyWeight = 5, caution = 5),
+        "Tonyo" to AiStyle("Builder", fightAt = 6, challengeAt = 12, synergyWeight = 6),
+        "Lea" to AiStyle("Defender", fightAt = 5, challengeAt = 13, takeChance = 0.6f, sapawChance = 0.6f, caution = 5),
+    )
+
+    fun of(name: String): AiStyle = byName[name] ?: BALANCED
+}
+
+/**
+ * Returns ONE action at a time so the UI can animate each step and add
+ * "thinking" delays between them.
+ */
+object TongitsAi {
+
+    fun chooseAction(engine: TongitsEngine, index: Int, style: AiStyle = AiStyles.BALANCED): Action {
+        val me = engine.players[index]
+        return when (engine.phase) {
+            Phase.DRAW -> chooseDraw(engine, me, style)
+            Phase.ACT -> chooseAct(engine, me, index, style)
+            Phase.GAME_OVER -> error("Game is over")
+        }
+    }
+
+    /**
+     * Fight response. We can't see the caller's hand, but we can see how many cards they still hold: a caller with many
+     * cards left probably has a heavy hand, so a heavy hand of our own can still win. Challenge when our points are at or
+     * below the fixed nerve limit OR below what we guess the caller holds (guess scaled by this player's nerve).
+     */
+    fun wantsToChallenge(me: PlayerState, style: AiStyle = AiStyles.BALANCED, caller: PlayerState? = null): Boolean {
+        val mine = me.handPoints()
+        if (mine <= style.challengeAt) return true
+        if (caller == null) return false
+        val nerve = (style.challengeAt / 14f).coerceIn(0.6f, 1.4f)
+        val guess = caller.hand.size * 5 * nerve
+        return mine <= guess
+    }
+
+    private fun roll(chance: Float) = chance >= 1f || Random.nextFloat() < chance
+
+    private fun chooseDraw(engine: TongitsEngine, me: PlayerState, style: AiStyle): Action {
+        if (me.canFight) {   // needs a meld on the table and not sapawed
+            val v = me.handPoints()
+            // We can't see their hands, only how many cards they hold: only fight when ours looks lighter than theirs (5 points a card).
+            val theirs = engine.players.filter { it !== me }.minOf { it.hand.size * 5 }
+            if (v < theirs && (v <= style.fightAt || (v <= style.fightAt + 6 && style.bluff > 0f && roll(style.bluff)))) return Action.CallFight
+        }
+        val top = engine.topDiscard
+        if (top != null && roll(style.takeChance)) {
+            for (k in 2..3) {
+                val using = me.hand.combinations(k).firstOrNull { Meld.isValid(it + top) }
+                if (using != null) return Action.TakeDiscard(using)
+            }
+        }
+        return Action.DrawStock
+    }
+
+    private fun chooseAct(engine: TongitsEngine, me: PlayerState, index: Int, style: AiStyle): Action {
+        // 1. Expose the most valuable meld we hold (a hider only does it now and then).
+        val best = (3..4).flatMap { k -> me.hand.combinations(k).filter { Meld.isValid(it) }.toList() }
+            .maxByOrNull { m -> m.sumOf { it.points } }
+        if (best != null && roll(style.meldChance)) return Action.MeldCards(best)
+
+        // 2. Sapaw onto an exposed meld. A card that fits a meld cannot be dumped, so if nothing else
+        //    is dumpable the sapaw is forced, whatever the player's taste.
+        val canDump = me.hand.filter { !engine.mustSapaw(it) }
+        if (canDump.isEmpty() || roll(style.sapawChance)) {
+            val seats = engine.players.indices.toList()
+            val order = if (style.burnFirst) seats.filter { it != index } + index else listOf(index) + seats.filter { it != index }
+            for (card in me.hand) {
+                for (p in order) {
+                    for ((i, meld) in engine.players[p].melds.withIndex()) {
+                        if (meld.canSapaw(card)) return Action.Sapaw(card, p, i)
+                    }
+                }
+            }
+        }
+
+        // 3. Dump the card that helps us least. A joker completes combos in hand (it can't be laid down), so keep it unless it is the only card left to dump.
+        val others = engine.players.withIndex().filter { it.index != index }.flatMap { (_, pl) -> pl.melds.flatMap { it.cards } }
+        // A joker is wild and worth 15 to the opponents' melds, so keep it unless it is the only card left to dump.
+        val pool = canDump.filter { !it.isJoker }.ifEmpty { canDump }.ifEmpty { me.hand }
+        val card = pool.maxByOrNull { c ->
+            c.points * style.pointWeight - style.synergyWeight * synergy(c, me.hand) - style.caution * danger(c, others) +
+                (if (style.noise > 0) Random.nextInt(-style.noise, style.noise + 1) else 0)
+        }!!
+        return Action.Discard(card)
+    }
+
+    private fun synergy(c: Card, hand: List<Card>): Int {
+        val others = hand.filter { it != c }
+        return others.count { it.rank == c.rank } +
+            others.count { it.suit == c.suit && abs(it.rank.order - c.rank.order) in 1..2 }
+    }
+
+    /** How many cards on the opponents' melds are close to [c]: a card like that may be just what they are waiting for. */
+    private fun danger(c: Card, onTable: List<Card>): Int =
+        onTable.count { it.rank == c.rank || (it.suit == c.suit && abs(it.rank.order - c.rank.order) in 1..2) }
+}
+
+internal fun <T> List<T>.combinations(k: Int): Sequence<List<T>> {
+    val src = this
+    return sequence {
+        if (k == 0) {
+            yield(emptyList())
+        } else {
+            for (i in src.indices) {
+                for (rest in src.drop(i + 1).combinations(k - 1)) {
+                    yield(listOf(src[i]) + rest)
+                }
+            }
+        }
+    }
+}

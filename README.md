@@ -1,0 +1,57 @@
+# Tongits TV
+
+Android TV Tongits game (you vs 2 AI). Kotlin + Jetpack Compose, no art or sound files:
+cards are drawn in code and sound effects are synthesized.
+
+## Build with GitHub (no Android Studio needed)
+1. Push this folder to a GitHub repo (branch `main`, keep the `.github` folder).
+2. **Actions** -> **Build APK** runs on every push (or press *Run workflow*) and builds the **release** APK.
+3. Open the finished run and download the artifact **Tongits-apk** (a zip with `app-release.apk`).
+4. Install it on the TV: Send Files to TV, a USB stick, or `adb install app-release.apk`.
+
+The release APK is signed with your release keystore when the repository secrets are set (see below). Without them it falls back to the debug key.
+
+## Release signing (one-time setup)
+Store these in **Settings** -> **Secrets and variables** -> **Actions**:
+- `KEYSTORE_BASE64`: the keystore file, base64-encoded (`base64 -w 0 release.jks`)
+- `KEYSTORE_PASSWORD`: the keystore password
+- `KEY_ALIAS`: the key alias
+- `KEY_PASSWORD`: the key password
+
+Keep the `.jks` file and its passwords backed up somewhere safe. Every update must be signed with the same key, and each new build needs a higher `versionCode` in `app/build.gradle.kts`.
+
+## Main page: Classic or Joker Saga
+- The app opens on a main page: **CLASSIC** (the normal 52-card game) or **JOKER SAGA**. D-pad left/right picks, OK plays. Back on the table returns to the main page; Back on the main page exits.
+- Pick a mode, then the bet (100, 200, 500 or 1000) and two opponents on one landscape screen. Tap a bet card, tap two opponent tiles (or RANDOM), then PLAY. Back returns to the main page.
+- Each mode keeps its own chip balance and Hitter's Pot.
+- **Joker Saga rules**: 2 jokers (one black, one red) are added to the deck, 54 cards. A joker never melds: it cannot be laid down, sapawed, or used to take a discard, so it always stays in your hand. A joker still in your hand at the end of a round costs 15 points. You can dump a joker, and it goes back into the deck at a random spot so it can be drawn again. While the deck holds only jokers, a dumped joker stays on the pile instead, so the round can end. Jokers never count toward a secret meld. The AI dumps its jokers first.
+
+## Opponent playstyles
+Every character plays differently (AiStyles in TongitsAi.kt; the style is not shown at the table). Each style is a row of dials: when to call FIGHT, when to accept one, how often they bluff, take discards, hide melds or sapaw, whether they sapaw your melds first (stops you fighting), and how careful their dumps are.
+- Merly: Careful (fights late, careful dumps). Carlos: Balanced. Lwrnz: Rusher (fights early, burns your melds). Magda: Hoarder (hides melds, hunts a surprise Tongits). Mizche: Gambler (bluffs, unpredictable). Kaylot: Nervous (folds a lot). Bogsie: Bully (sapaws your melds first).
+- Dante: Patient (hides melds, safe dumps). Jolo: Opportunist. Vic: Calculator (safest dumps). Tonyo: Builder (keeps pairs). Lea: Defender (hard to hurt).
+- A new character without a row plays Balanced. To tune one, edit its row in AiStyles.
+
+## Controls (remote)
+- D-pad moves focus, OK presses. OK on a hand card selects / unselects it.
+- DRAW: take from the deck (or OK on the deck). TAKE: select 2-3 cards that make a meld with the top discard, then TAKE.
+- MELD: lay down the selected cards (nothing selected = lays down your best combo).
+- SAPAW: select one or more cards; they all go onto the first meld that accepts them. Meld, sapaw and discard only work after you draw. DISCARD: select one card. Sapaw is mandatory for the card you dump: you cannot discard a card that fits a meld on the table (other cards in your hand do not matter).
+- FIGHT: hold OK for about half a second at the start of your turn. FIGHT and BEST / SUITS / RANKS are skipped by the D-pad.
+- Number keys: 0 opens/closes the dumped cards (the pile is skipped by the D-pad), 1 cycles the sort, 2 DRAW, 3 TAKE, 4 MELD, 5 SAPAW, 6 DISCARD.
+- 0 shows every dumped card. Back (or 0 again) closes it.
+
+## Rules added
+- If more than one meld can take your sapaw, the fitting melds are highlighted and you pick one with the D-pad + OK (Back cancels).
+- Burn: having a meld sapawed stops you fighting on your next turn only; after that turn you can fight again unless you get sapawed again.
+- When the deck runs out, anyone with no meld on the table is burned and cannot win; lowest hand among the rest wins.
+- Secret meld: four of a kind, or a same-suit run of 5+ (SECRET_RUN_LENGTH in Models.kt), in your hand. You still need a meld on the table to START a fight, but a secret meld lets you accept an opponent's fight (and keeps you from being burned when the deck runs out). Without a meld or a secret meld you must fold when an opponent fights. A "SECRET MELD" tag shows under FIGHT.
+- Chow hint: while you can still draw, any of your cards that can combine (2-3 cards) with the top discard to take it are tinted light sky blue.
+- The player whose turn it is gets a steady rectangle: blue for opponents, yellow for you.
+- Bet: the stake you pick before a game (100, 200, 500 or 1000) is what every player puts in each round, so the bet is 3 times the stake. Whoever wins the round takes it, however they win. The stake also sets the Hitter's Pot ante and the ace value (a tenth of the stake per ace).
+- Hitter's Pot (two hits) is a separate pot. Every round each player also adds the stake to it, so at a stake of 100 it grows 300, 600, 900... A hit is any win: Tongits, a fight, or the deck running out. Two hits in a row by the same player take the whole Hitter's Pot, and only then does it reset to 300. Someone else winning breaks the streak but does not reset the pot. The same applies to the AI players.
+- Sounds: res/raw has dealingcards, draw, opponentsturn, myturns, selectingcards, dropmeld, sapaw, dump, fight (you call it), opponentfight (an opponent calls it) and fold (played when someone folds to a fight), all converted from your clips; flip, win, lose and click are still synthesized.
+- Opponents: you pick two from ROSTER (Characters.kt) on the bet screen, and RANDOM picks them for you, each with a profile picture drawn in code. Add more characters to ROSTER to grow the pool.
+- CHANGE TABLE (on the result screen, or in the table view after a round) seats two other opponents picked at random, with fresh balances and no hit streak. The Hitter's Pot carries on, and the next round is dealt straight away.
+- Bogsie is a grandmother (lola). Her lines are all Tagalog and gentle (bogsieLines in Characters.kt). Her picture is assets/avatars/bogsie.jpg.
+- After a round: VIEW hides the result so you can see the whole table with everyone's hand open. The Bet and Hitter's Pot panels are hidden, and the dumped cards (oldest to latest) and the remaining deck are fanned out in two rows in the middle of the table; the last card of each row (latest dump / next draw) is pink. Back / RESULTS returns to the result.
