@@ -417,8 +417,8 @@ internal fun PotPanel(s: TableState) {
     Box(at(1376f, 400f, 92f, 90f).background(Color(0xFF050205)).border(4.dp, Color(0xFF2EC25E))) {
         if (hasHitter) Portrait(s.cast[s.hitter], Modifier.fillMaxSize().padding(4.dp))
     }
-    Box(at(1484f, 440f)) { ChipIcon(34.dp) }
-    Box(at(1508f, 450f)) { ChipIcon(34.dp) }
+    Box(at(1484f, 440f)) { ChipIcon(34.dp, ChipBlue) }
+    Box(at(1508f, 450f)) { ChipIcon(34.dp, ChipBlack) }
     Box(at(1494f, 420f)) { ChipIcon(34.dp) }
     Txt("HITTER’S POT", 26f, Cream, FontWeight.Black, serif = true, center = true, modifier = at(1560f, 396f, 260f))
     Row(at(1560f, 440f, 260f, 52f), Arrangement.End, Alignment.CenterVertically) {
@@ -439,10 +439,11 @@ internal fun PotPanel(s: TableState) {
         Spacer(Modifier.width(10.dp))
         Txt("${s.bet}", 38f, Cream, FontWeight.Black)
     }
-    Txt(
-        if (hasHitter) "${s.names[s.hitter]}: 1 hit - the next one takes the Hitter’s Pot" else "2 hits in a row takes the Hitter’s Pot",
-        18f, Cream, FontWeight.Medium, center = true, modifier = at(1360f, 578f, 470f),
-    )
+    if (hasHitter) {
+        Txt("${s.names[s.hitter]}: 1 hit - the next one takes the Hitter’s Pot", 18f, Cream, FontWeight.Medium, center = true, modifier = at(1360f, 578f, 470f))
+    } else if (s.hintsVisible) {
+        Txt("2 hits in a row takes the Hitter’s Pot", 18f, Cream, FontWeight.Medium, center = true, modifier = at(1360f, 578f, 470f))
+    }
 }
 
 /** The round badge at the top center: a shield with the round number. */
@@ -469,26 +470,29 @@ private fun Shield(s: TableState, mode: GameMode?) {
         }
         Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Txt(mode?.title ?: "", 32f, Gold, FontWeight.Black, serif = true, center = true)   // old Times-style serif
-            Txt("CARDS ROYALE", 18f, Color(0xFFFFE98A), FontWeight.Black, center = true)
+            if (isSuperHard(s.stake)) Txt("SUPER HARDCORE", 18f, Color(0xFFFF4F6E), FontWeight.Black, center = true)
+            else Txt("CARDS ROYALE", 18f, Color(0xFFFFE98A), FontWeight.Black, center = true)
             Spacer(Modifier.height(2.dp))
             Txt("ROUND", 28f, Cream, FontWeight.Black, center = true)
-            val numeral = toRoman(s.round)
-            Txt(numeral, if (numeral.length >= 5) 44f else 58f, Color(0xFFFF4F6E), FontWeight.Black, center = true)
+            val digits = s.round.toString()
+            BasicText(
+                digits, Modifier.fillMaxWidth(),
+                style = TextStyle(
+                    color = Color(0xFFFF4F6E), fontFamily = rememberAbrilFont(), fontWeight = FontWeight.Normal,
+                    fontSize = (if (digits.length <= 2) 64f else if (digits.length == 3) 52f else 40f).sp, textAlign = TextAlign.Center,
+                ),
+            )
         }
     }
 }
 
-/** Round numbers as Roman numerals: 1 = I, 4 = IV, 14 = XIV, 39 = XXXIX. Past 3999 (no Roman form) it shows digits. */
-private fun toRoman(n: Int): String {
-    if (n <= 0 || n > 3999) return n.toString()
-    val values = intArrayOf(1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1)
-    val symbols = arrayOf("M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I")
-    val out = StringBuilder()
-    var rest = n
-    for (i in values.indices) {
-        while (rest >= values[i]) { out.append(symbols[i]); rest -= values[i] }
+/** The font of the round number: app/src/main/assets/fonts/AbrilFatface-Regular.ttf (SIL Open Font License); a system serif if the file is missing. */
+@Composable
+private fun rememberAbrilFont(): FontFamily {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    return remember {
+        try { FontFamily(android.graphics.Typeface.createFromAsset(ctx.assets, "fonts/AbrilFatface-Regular.ttf")) } catch (_: Exception) { FontFamily.Serif }
     }
-    return out.toString()
 }
 
 private val JollyColors = listOf(
@@ -575,7 +579,7 @@ private fun Hud(vm: TableViewModel, onQuit: () -> Unit) {
     // Left: FIGHT only (hold OK also fights). Back quits.
     Frame(100f, 650f, 150f, 150f)
     TvButton("FIGHT", at(115f, 672f, 120f, 68f), draw, fontSp = 30f, focusable = false, bg = Color(0xFF2A1A08), rim = Color(0xFFE0A030)) { vm.fight() }
-    Txt("hold OK = fight", 17f, Color(0xFFE0A030), FontWeight.Medium, center = true, modifier = at(100f, 752f, 150f))
+    if (s.hintsVisible) Txt("hold OK = fight", 17f, Color(0xFFE0A030), FontWeight.Medium, center = true, modifier = at(100f, 752f, 150f))
     // Your own Won / Rounds, same format as the opponents' line.
     val myWon = s.won(s.human)
     Txt("Won: ${if (myWon > 0) "+" else ""}$myWon  Rounds: ${s.roundsWon[s.human]}", 20f, Cream, FontWeight.Medium, center = true, modifier = at(60f, 810f, 230f))
@@ -591,7 +595,7 @@ private fun Hud(vm: TableViewModel, onQuit: () -> Unit) {
     Box(at(1722f, 690f, 76f, 76f).slab(40.dp, Color(0xFF8A6418), 5.dp).clip(CircleShape).background(Wine).border(5.dp, Gold, CircleShape), contentAlignment = Alignment.Center) {
         Txt("$value", if (value >= 100) 30f else 38f, Cream, FontWeight.Black)
     }
-    Txt("SORT · 1", 24f, Cream, center = true, modifier = at(1690f, 786f, 140f))
+    if (s.hintsVisible) Txt("SORT · 1", 24f, Cream, center = true, modifier = at(1690f, 786f, 140f))
     val sortShape = RoundedCornerShape(12.dp)
     Box(
         at(1708f, 824f, 104f, 100f).slab(12.dp, Color(0xFF8A6418), 6.dp).clip(sortShape).background(Color(0xFF1B0B10)).raised(sortShape).border(3.dp, Gold, sortShape)
@@ -611,13 +615,10 @@ private fun Hud(vm: TableViewModel, onQuit: () -> Unit) {
 
     // Bottom bar: you, your chips, and the number-key buttons (keys unchanged).
     Box(at(90f, 982f, 94f, 94f).slab(0.dp, Color(0xFF8A6418), 5.dp).border(4.dp, Gold)) { Portrait(s.cast[s.human], Modifier.fillMaxSize()) }
-    Txt("YOU", 24f, Gold, modifier = at(200f, 1040f))
     Row(at(262f, 1004f, 540f, 70f), verticalAlignment = Alignment.CenterVertically) {
         ChipIcon(38.dp)
         Spacer(Modifier.width(12.dp))
         Txt(fmt(s.chips), 42f, Gold, FontWeight.Black)
-        Spacer(Modifier.width(36.dp))
-        Txt("0 coins", 30f, Cream, FontWeight.Medium)
     }
     KeyButton("2", "DRAW", at(820f, 1010f, 190f, 60f), draw) { vm.draw() }
     KeyButton("3", "TAKE", at(1025f, 1010f, 190f, 60f), draw && s.dumped.isNotEmpty()) { vm.take() }
@@ -693,7 +694,7 @@ private fun DiscardPile(s: TableState) {
             .onFocusChanged { focused = it.isFocused }
             .clickable { SoundFx.click(); s.showDumped = true },
     )
-    Txt("Dumped: ${s.dumped.size}  ·  press 0 to view", 20f, Cream, FontWeight.Medium, center = true, modifier = at(766f, 548f, 400f))
+    Txt(if (s.hintsVisible) "Dumped: ${s.dumped.size}  ·  press 0 to view" else "Dumped: ${s.dumped.size}", 20f, Cream, FontWeight.Medium, center = true, modifier = at(766f, 548f, 400f))
 }
 
 /** The turn prompt sits in the dark lane above the deck, clear of every card. */
@@ -961,13 +962,58 @@ private fun CardBack(w: Float) {
 
 // ---------------------------------------------------------------- chips
 
+internal val ChipRed = Color(0xFFC62828)
+internal val ChipBlue = Color(0xFF1E5BC6)
+internal val ChipBlack = Color(0xFF232323)
+
+/**
+ * A casino chip seen from slightly above: a coloured body with its thickness below, eight white inserts around the rim,
+ * a dashed inner ring, a darker centre disc with a gold ring and a small gold star, and a soft highlight. Plain draw calls only.
+ */
 @Composable
-private fun ChipIcon(size: Dp) {
-    Box(
-        Modifier.size(size).slab(size, Color(0xFF8A6418), 3.dp).clip(CircleShape).background(Gold)
-            .border(size * 0.1f, Color(0xFFB8860B), CircleShape)
-            .padding(size * 0.22f).border(2.dp, Color(0xFFFFF3C4), CircleShape)
-    )
+private fun ChipIcon(size: Dp, base: Color = ChipRed, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size)) {
+        val d = this.size.minDimension
+        val side = d * 0.07f                       // visible thickness under the chip
+        val r = (d - side) / 2f
+        val c = Offset(d / 2f, r)
+        val dark = androidx.compose.ui.graphics.lerp(base, Color.Black, 0.45f)
+        drawCircle(Color(0x59000000), r, Offset(c.x + d * 0.03f, c.y + side + d * 0.04f))    // cast shadow
+        drawCircle(dark, r, Offset(c.x, c.y + side))                                       // the chip's side
+        drawCircle(base, r, c)                                                             // body
+        // Eight white inserts along the rim.
+        val rimW = r * 0.24f
+        val arcR = r - rimW / 2f
+        for (i in 0 until 8) {
+            drawArc(
+                Color(0xFFF4EFE2), startAngle = i * 45f - 11f, sweepAngle = 22f, useCenter = false,
+                topLeft = Offset(c.x - arcR, c.y - arcR), size = Size(arcR * 2f, arcR * 2f), style = Stroke(rimW),
+            )
+        }
+        drawCircle(dark, r, c, style = Stroke(d * 0.025f))                                 // outline
+        // Dashed ring inside the rim, then the centre disc.
+        drawCircle(
+            Color(0xCCF4EFE2), r * 0.70f, c,
+            style = Stroke(d * 0.03f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(d * 0.05f, d * 0.04f))),
+        )
+        drawCircle(dark, r * 0.56f, c)
+        drawCircle(Gold, r * 0.56f, c, style = Stroke(d * 0.035f))
+        // A five-point gold star in the middle.
+        val star = Path()
+        for (k in 0 until 10) {
+            val rad = if (k % 2 == 0) r * 0.30f else r * 0.13f
+            val a = (-PI / 2 + k * PI / 5).toFloat()
+            val pt = Offset(c.x + rad * cos(a), c.y + rad * sin(a))
+            if (k == 0) star.moveTo(pt.x, pt.y) else star.lineTo(pt.x, pt.y)
+        }
+        star.close()
+        drawPath(star, Gold)
+        // Soft light from the top left.
+        drawArc(
+            Color(0x55FFFFFF), startAngle = 200f, sweepAngle = 70f, useCenter = false,
+            topLeft = Offset(c.x - r * 0.84f, c.y - r * 0.84f), size = Size(r * 1.68f, r * 1.68f), style = Stroke(d * 0.05f),
+        )
+    }
 }
 
 /** Gold chips arcing from one spot to another, one after the other. */
@@ -989,12 +1035,9 @@ private fun ChipFlight(s: TableState, b: ChipBurst) {
             val spread = 1f - t
             val x = b.from.x + (b.to.x - b.from.x) * t + ((i % 3) - 1) * 14f * spread - 20f
             val y = b.from.y + (b.to.y - b.from.y) * t + (((i / 3) % 3) - 1) * 10f * spread - 20f - 70f * sin(PI.toFloat() * t)
-            Box(
-                Modifier.zIndex(150f)
-                    .offset { IntOffset((x * density).roundToInt(), (y * density).roundToInt()) }
-                    .size(40.dp).clip(CircleShape).background(Gold)
-                    .border(4.dp, Color(0xFFB8860B), CircleShape)
-                    .padding(8.dp).border(2.dp, Color(0xFFFFF3C4), CircleShape)
+            ChipIcon(
+                40.dp, if (i % 3 == 0) ChipRed else if (i % 3 == 1) ChipBlue else ChipBlack,
+                Modifier.zIndex(150f).offset { IntOffset((x * density).roundToInt(), (y * density).roundToInt()) },
             )
         }
     }
