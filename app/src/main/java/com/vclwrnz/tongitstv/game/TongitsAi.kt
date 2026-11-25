@@ -17,6 +17,7 @@ class AiStyle(
     val synergyWeight: Int = 4,        // discard: how much cards that go with their hand are kept
     val caution: Int = 0,              // discard: how much cards close to the opponents' melds are kept back (safer dumps)
     val noise: Int = 0,                // discard: random wobble, makes a player unpredictable
+    val oneMeldEarly: Boolean = false, // early in the round (deck still has 10+ cards) they lay down at most one meld
 )
 
 /** The playstyle of each character (by name). Anyone not listed plays [BALANCED]. */
@@ -65,7 +66,7 @@ fun AiStyles.superHard(name: String): AiStyle {
         "Super Hardcore", s.fightAt + 2, s.challengeAt + 3,
         bluff = 0f, takeChance = 1f, meldChance = 1f, sapawChance = 1f,
         burnFirst = true, pointWeight = maxOf(s.pointWeight, 2),
-        synergyWeight = maxOf(s.synergyWeight, 6), caution = maxOf(s.caution, 6), noise = 0,
+        synergyWeight = maxOf(s.synergyWeight, 6), caution = maxOf(s.caution, 6), noise = 0, oneMeldEarly = true,
     )
 }
 
@@ -121,7 +122,8 @@ object TongitsAi {
         // 1. Expose the most valuable meld we hold (a hider only does it now and then).
         val best = (3..4).flatMap { k -> me.hand.combinations(k).filter { Meld.isValid(it) }.toList() }
             .maxByOrNull { m -> m.sumOf { it.points } }
-        if (best != null && roll(style.meldChance)) return Action.MeldCards(best)
+        val holdBack = style.oneMeldEarly && me.melds.isNotEmpty() && engine.stock.size >= 10   // super hardcore: one meld only, early on
+        if (best != null && !holdBack && roll(style.meldChance)) return Action.MeldCards(best)
 
         // 2. Sapaw onto an exposed meld. A card that fits a meld cannot be dumped, so if nothing else
         //    is dumpable the sapaw is forced, whatever the player's taste.

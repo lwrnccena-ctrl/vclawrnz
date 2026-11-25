@@ -803,7 +803,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     fun take() {
         val options = state.takeOptions()
         when {
-            state.selected.size < 2 && options.size == 1 -> {   // only one meld is possible: take it and lay it down
+            state.selected.size < 2 && options.size == 1 && !isHardBet(state.stake) -> {   // only one meld is possible: take it and lay it down
                 state.selected.clear()
                 act(Action.TakeDiscard(options[0]))
             }
@@ -834,6 +834,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         if (needsDraw("meld")) return
         if (state.selected.any { it.isJoker }) { flash("Joker combos stay in your hand - they can't be dropped"); return }
         if (state.selected.isNotEmpty()) { act(Action.MeldCards(state.selected.toList())); return }
+        if (isHardBet(state.stake)) { flash("Select the cards you want to meld"); return }   // hard tables give no hints
         // Nothing selected: list every combo you could drop and let you choose (no cards jump up).
         val options = meldCandidates(players[0].hand).filter { m -> m.none { it.isJoker } }
             .sortedWith(compareByDescending<List<Card>> { it.size }.thenByDescending { m -> m.sumOf { it.points } })

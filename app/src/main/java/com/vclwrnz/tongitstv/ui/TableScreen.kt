@@ -99,7 +99,8 @@ fun TableScreen(vm: TableViewModel = viewModel(), onQuit: () -> Unit = {}) {
                 Backdrop(s, vm.mode)
                 Hud(vm, onQuit)
                 val slots = s.slots()
-                val chow = s.chowCards()   // hand cards that can take the top discard
+                val plain = isHardBet(s.stake)   // hard and super hardcore tables: plain cards, no colour hints at all
+                val chow = if (plain) emptySet() else s.chowCards()   // hand cards that can take the top discard
 
                 // On your turn (and after each move) D-pad focus goes to your leftmost hand card.
                 val handCards = s.handOf(s.human).map { it.card }
@@ -158,7 +159,7 @@ fun TableScreen(vm: TableViewModel = viewModel(), onQuit: () -> Unit = {}) {
                         val click: (() -> Unit)? = if (sp.zone == Zone.InHand(s.human)) ({ vm.toggle(sp.card) }) else null
                         val standsAs = (sp.zone as? Zone.InMeld)?.let { z -> s.melds.getOrNull(z.p)?.getOrNull(z.i)?.stands?.get(sp.card) }
                         SpriteCard(sp, slot, sp.card in s.selected, click, if (click != null) reqOf(sp.card) else null, sp.card in chow, standsAs, if (click != null) handKeys(sp.card) else null,
-                            (sp.zone as? Zone.InMeld)?.let { z -> z.p * 100 + z.i in s.sapawedMelds } == true)
+                            (sp.zone as? Zone.InMeld)?.let { z -> z.p * 100 + z.i in s.sapawedMelds } == true, plain)
                     }
                 }
             }
@@ -837,7 +838,7 @@ private fun overlapsDeck(p: Offset, side: Float): Boolean {
 }
 
 @Composable
-private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -> Unit)?, focusRequester: FocusRequester? = null, chow: Boolean = false, standsAs: Card? = null, onKey: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null, sapawed: Boolean = false) {
+private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -> Unit)?, focusRequester: FocusRequester? = null, chow: Boolean = false, standsAs: Card? = null, onKey: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null, sapawed: Boolean = false, plain: Boolean = false) {
     val density = LocalDensity.current.density
     val target = Offset(slot.x, slot.y - if (selected) 26f else 0f)
     // Dealt cards leave the (enlarged) deck: start at its size, centered on it, and shrink while flying.
@@ -897,7 +898,7 @@ private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -
             .onFocusChanged { focused = it.isFocused }
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
-        if (ry <= 90f) CardFace(sp.card, w.value, slot.tint, selected || focused, chow, slot.gray, standsAs, slot.pink, sapawed)
+        if (ry <= 90f) CardFace(sp.card, w.value, slot.tint && !plain, selected || focused, chow && !plain, slot.gray && !plain, standsAs, slot.pink && !plain, sapawed && !plain)
         else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(w.value, rimOn = { !overlapsDeck(pos(), w.value) }) }   // a dealt card shows its outline only once it has left the deck
     }
 }
