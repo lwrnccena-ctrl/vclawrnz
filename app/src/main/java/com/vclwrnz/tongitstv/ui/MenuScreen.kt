@@ -389,6 +389,7 @@ fun BetScreen(
             drawRect(Brush.radialGradient(listOf(cMid.value.copy(alpha = breath), cMid.value.copy(alpha = 0.55f * breath), Color.Transparent), Offset(w / 2f, h * 0.38f), w * 0.62f))
             drawRect(Brush.radialGradient(listOf(cSide.value.copy(alpha = 0.8f), Color.Transparent), Offset(w * 0.04f, h), w * 0.4f))
             drawRect(Brush.radialGradient(listOf(cSide.value.copy(alpha = 0.7f), Color.Transparent), Offset(w * 0.98f, h * 0.96f), w * 0.4f))
+            drawRect(Brush.radialGradient(listOf(cGlow.value.copy(alpha = 0.3f * breath), Color.Transparent), Offset(w / 2f, h * 0.45f), w * 0.5f))   // soft glow behind the photo card
             for ((bx, lean) in listOf(0.14f to -0.1f, 0.5f to 0f, 0.86f to 0.1f)) {
                 val x = w * bx; val spread = h * 0.28f; val dx = h * lean
                 val beam = Path().apply {
@@ -431,12 +432,6 @@ fun BetScreen(
             Box(
                 at(60f, 232f, 1800f, 430f)
                     .graphicsLayer { translationY = bob.value * density; scaleX = pop.value; scaleY = pop.value }
-                    .drawBehind {
-                        drawRoundRect(
-                            Brush.radialGradient(listOf(cGlow.value.copy(alpha = 0.38f), Color.Transparent), center, size.width * 0.55f),
-                            topLeft = Offset(-120f, -120f), size = Size(size.width + 240f, size.height + 240f), cornerRadius = CornerRadius(160f),
-                        )
-                    }
             ) {
                 Box(Modifier.fillMaxSize().shadow(28.dp, heroShape, clip = true)) {
                     SpotPhoto(spot.file, Modifier.fillMaxSize(), 44f)
@@ -475,8 +470,8 @@ fun BetScreen(
                         if (isHardBet(amount)) opponents.removeAll { it !in HARD_NAMES }
                     } else say("Needs a balance of ${betMoney(tierNeed)} to play the ${betMoney(amount)} bet")
                 }
-                if (isSuperHard(amount)) Txt("Super hardcore", 18f, Color(0xFFFF4F6E), FontWeight.Black, center = true, modifier = at(cx - 150f, 726f, 300f))
-                else if (isHardBet(amount)) Txt("Hard", 20f, Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(cx - 150f, 726f, 300f))
+                if (isSuperHard(amount)) Txt("Super hardcore", 18f, Color(0xFFFF4F6E), FontWeight.Black, center = true, modifier = at(cx - 150f, 700f, 300f))
+                else if (isHardBet(amount)) Txt("Hard", 20f, Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(cx - 150f, 700f, 300f))
                 Txt(betMoney(amount), 24f, Cream, FontWeight.Medium, center = true, modifier = at(cx - 150f, 900f, 300f))
                 if (sel) Txt("Selected", 22f, Gold, FontWeight.Black, center = true, modifier = at(cx - 150f, 930f, 300f))
                 else if (locked) Txt("Needs ${betMoney(tierNeed)}", 20f, Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(cx - 150f, 930f, 300f))
