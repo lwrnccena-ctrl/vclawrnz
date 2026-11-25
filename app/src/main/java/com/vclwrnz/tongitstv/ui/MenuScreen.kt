@@ -419,9 +419,9 @@ private fun BetCard(x: Float, amount: Int, need: Int, locked: Boolean, selected:
 }
 
 /** The place each bet is played at, with its photo (app/src/main/assets/spots/<file>.jpg). */
-private data class Spot(val country: String, val place: String, val file: String)
+internal data class Spot(val country: String, val place: String, val file: String)
 
-private val SPOTS = mapOf(
+internal val SPOTS = mapOf(
     100 to Spot("LAS VEGAS", "The Strip", "vegas"),
     200 to Spot("JAPAN", "Mount Fuji", "japan"),
     1000 to Spot("SINGAPORE", "Marina Bay Sands", "singapore"),

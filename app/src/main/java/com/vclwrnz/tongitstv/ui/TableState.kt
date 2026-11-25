@@ -27,7 +27,7 @@ const val DEAL_MS = 2206
 const val DEAL_CARDS = 37   // 12 each + 1 extra for the dealer
 
 /** Your one balance for the whole game (both modes). A new player starts here. */
-const val START_BALANCE = 100000
+const val START_BALANCE = 1000
 /** When you can't cover the ante at the 100 bet, your chips refill to this. */
 const val REFILL_BALANCE = 1000
 const val DEFAULT_STAKE = 100
@@ -178,11 +178,12 @@ class TableState(val human: Int = 0) {
     val hintsVisible: Boolean get() = roundsPlayed < HINT_ROUNDS
     var stake by mutableStateOf(DEFAULT_STAKE)          // set from your balance each round: every player puts this into the bet and the Hitter's Pot each round
     val bet: Int get() = stake * 3                      // the round winner takes it
+    val potAnte: Int get() = stake / 2                  // each player pays this into the Hitter's Pot each round: 50% of the stake
     val aceValue: Int get() = stake / 10                // paid per ace kept, by each opponent (10 at a stake of 100)
     val kingValue: Int get() = stake / 20               // paid per king kept, by each opponent (5 at a stake of 100)
     val quadValue: Int get() = stake                    // paid per four of a kind still in hand, by each opponent (100 at a stake of 100)
     val fightPenalty: Int get() = stake                 // a fighter who loses a fight pays the winner this (100 at a stake of 100)
-    var pot by mutableStateOf(DEFAULT_STAKE * 3)        // Hitter's Pot: only the two-hits rule pays it out
+    var pot by mutableStateOf(DEFAULT_STAKE / 2 * 3)        // Hitter's Pot: only the two-hits rule pays it out
     var potCarry = 0                                      // Hitter's Pot left over from rounds nobody won by Tongits
     var hitter by mutableStateOf(-1)                     // who is on a hit streak (a win by Tongits or deck-out)
     var hits by mutableStateOf(0)                        // how many hits in a row (2 takes the pot)
@@ -550,7 +551,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     /** The one balance shown on the main page and used in both modes; a balance too low to ante shows as the refill. */
     fun balance(): Int {
         val b = prefs.getInt("bank", START_BALANCE)
-        return if (b < stakeFor(b) * 2) REFILL_BALANCE else b
+        return if (b < stakeFor(b) + stakeFor(b) / 2) REFILL_BALANCE else b
     }
 
     /** The bet for the next round, from the balance. */
@@ -646,13 +647,13 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         if (youWon) state.chips += state.bet
         if (payout) {
             // Two hits in a row: also take the whole Hitter's Pot, which resets to the 3 antes.
-            if (youWon) { state.chips += state.pot; delta += state.pot - state.stake } else delta -= state.stake
+            if (youWon) { state.chips += state.pot; delta += state.pot - state.potAnte } else delta -= state.potAnte
             state.hitWinner = r.winner
             state.hitter = -1; state.hits = 0
             state.potCarry = 0
-            state.pot = state.stake * 3
+            state.pot = state.potAnte * 3
         } else {
-            delta -= state.stake   // your Hitter's ante stays in the pot, which carries over
+            delta -= state.potAnte   // your Hitter's payment stays in the pot, which carries over
             state.potCarried = true
             state.potCarry = state.pot
         }
@@ -661,7 +662,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         val gain = IntArray(3)
         gain[r.winner] += state.bet
         if (payout) gain[r.winner] += potBefore
-        for (p in 1..2) { state.oppChips[p] += gain[p]; state.seatDelta[p] = gain[p] - (state.stake * 2) }
+        for (p in 1..2) { state.oppChips[p] += gain[p]; state.seatDelta[p] = gain[p] - (state.stake + state.potAnte) }
         state.seatDelta[0] = delta
         // Side payments, all straight from the losers' balances (not from the bet or the Hitter's Pot):
         //  - every ace / king you kept (in hand or laid down in melds) is paid by EACH opponent,
@@ -714,7 +715,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         val cast = state.cast.toMutableList()
         val notes = mutableListOf<String>()
         for (p in 1..2) {
-            if (state.oppChips[p] >= state.stake * 2) continue
+            if (state.oppChips[p] >= state.stake + state.potAnte) continue
             val pool = if (isHardBet(state.stake)) hardRoster() else ROSTER
             val next = pool.filter { r -> cast.none { it.name == r.name } }.randomOrNull() ?: continue   // nobody free: old refill applies
             notes += "${cast[p].name} is out of chips, ${next.name} sits down"
@@ -735,7 +736,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The bet stays the one you picked. If you can't cover it anymore, a dialog sends you back to the 100 game first. */
     fun newRound() {
-        if (state.chips < state.stake * 2 && state.stake > DEFAULT_STAKE) {
+        if (state.chips < state.stake + state.potAnte && state.stake > DEFAULT_STAKE) {
             state.coverStake = state.stake
             state.coverRefill = state.chips < DEFAULT_STAKE * 2
             state.viewing = false
@@ -756,12 +757,12 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         state.reset()
         state.round++
         var refilled = false
-        if (state.chips < state.stake * 2) { state.chips = REFILL_BALANCE; refilled = true }   // out of chips at the 100 game: refill 1,000
+        if (state.chips < state.stake + state.potAnte) { state.chips = REFILL_BALANCE; refilled = true }   // out of chips at the 100 game: refill 1,000
         val swapped = replaceBrokeOpponents()
-        state.chips -= state.stake * 2
+        state.chips -= state.stake + state.potAnte
         for (p in 1..2) {
-            if (state.oppChips[p] < state.stake * 2) state.oppChips[p] = oppStartFor(state.stake)   // broke with nobody to swap in: refill
-            state.oppChips[p] -= state.stake * 2
+            if (state.oppChips[p] < state.stake + state.potAnte) state.oppChips[p] = oppStartFor(state.stake)   // broke with nobody to swap in: refill
+            state.oppChips[p] -= state.stake + state.potAnte
         }
         val note = listOfNotNull(
             if (refilled) "Out of chips: refilled ${REFILL_BALANCE}" else null,
@@ -772,7 +773,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
             state.burst(seatChipPos(p), BET_POS, 5, p * 250L)         // everyone bets the stake
             state.burst(seatChipPos(p), HIT_POS, 5, p * 250L + 120L)  // and adds the stake to the Hitter's Pot
         }
-        state.pot = state.potCarry + state.stake * 3   // carried Hitter's Pot + everyone's stake
+        state.pot = state.potCarry + state.potAnte * 3   // carried Hitter's Pot + everyone's pot payment
         prefs.edit().putInt("bank", state.chips).apply()
         controller.start(dealer)
     }

@@ -492,8 +492,14 @@ private fun Shield(s: TableState, mode: GameMode?) {
         }
         Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Txt(mode?.title ?: "", 32f, Gold, FontWeight.Black, serif = true, center = true)   // old Times-style serif
-            if (isSuperHard(s.stake)) Txt("SUPER HARDCORE", 18f, Color(0xFFFF4F6E), FontWeight.Black, center = true)
-            else Txt("CARDS ROYALE", 18f, Color(0xFFFFE98A), FontWeight.Black, center = true)
+            val spotName = SPOTS[s.stake]?.country ?: "CARDS ROYALE"
+            BasicText(
+                if (isSuperHard(s.stake)) "$spotName · SUPER HARDCORE" else spotName, Modifier.fillMaxWidth(),
+                style = TextStyle(
+                    color = Color(0xFFFFE98A), fontFamily = rememberAbrilFont(), fontWeight = FontWeight.Normal,
+                    fontSize = 20.sp, textAlign = TextAlign.Center,
+                ),
+            )
             Spacer(Modifier.height(2.dp))
             Txt("ROUND", 28f, Cream, FontWeight.Black, center = true)
             val digits = s.round.toString()
@@ -703,7 +709,7 @@ private fun StockPile(count: Int, enabled: Boolean, dealing: Boolean, onClick: (
     // The deck slot, then the deck on top of it with the remaining-card count above it.
     Box(at(814f, 366f, 304f, 174f).background(Color(0xFF3A0810), RoundedCornerShape(6.dp)).border(3.dp, Color(0x66000000), RoundedCornerShape(6.dp)))
     Box(
-        at(STOCK_POS.x, STOCK_POS.y, STOCK_W, STOCK_W * 1.4f).zIndex(1f)
+        at(STOCK_POS.x, STOCK_POS.y, STOCK_W, STOCK_W * 1.4f).zIndex(100f)   // over the cards, so a dealt card comes out from under the deck
             .border(if (focused) 5.dp else 0.dp, Color.White, RoundedCornerShape(9.dp))   // white edge around the deck
             .focusProperties { canFocus = false }   // D-pad stays on the cards; DRAW is key 2 (or touch)
             .onFocusChanged { focused = it.isFocused }
@@ -828,15 +834,6 @@ private fun FxView(f: Fx, s: TableState) {
 // ---------------------------------------------------------------- cards
 
 /** One animated card: arcs to its slot, resizes, rotates and flips. */
-/** True while a card of [side] width at [p] still sits over the deck, so its outline stays off until it has left it. */
-private fun overlapsDeck(p: Offset, side: Float): Boolean {
-    val cx = STOCK_POS.x + STOCK_W / 2f
-    val cy = STOCK_POS.y + STOCK_W * 1.4f / 2f
-    val hw = STOCK_W * DEAL_DECK_SCALE / 2f
-    val hh = STOCK_W * 1.4f * DEAL_DECK_SCALE / 2f
-    return p.x < cx + hw && p.x + side > cx - hw && p.y < cy + hh && p.y + side * 1.4f > cy - hh
-}
-
 @Composable
 private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -> Unit)?, focusRequester: FocusRequester? = null, chow: Boolean = false, standsAs: Card? = null, onKey: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null, sapawed: Boolean = false, plain: Boolean = false) {
     val density = LocalDensity.current.density
@@ -899,7 +896,7 @@ private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         if (ry <= 90f) CardFace(sp.card, w.value, slot.tint && !plain, selected || focused, chow && !plain, slot.gray && !plain, standsAs, slot.pink && !plain, sapawed && !plain)
-        else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(w.value, rimOn = { !overlapsDeck(pos(), w.value) }) }   // a dealt card shows its outline only once it has left the deck
+        else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(w.value) }   // every card back keeps its outline at the edge
     }
 }
 
@@ -1500,7 +1497,7 @@ private fun ResultOverlay(vm: TableViewModel) {
                     when {
                         s.hitWinner >= 0 -> "TWO HITS - ${s.names[s.hitWinner]} takes the Hitter’s Pot"
                         s.hits > 0 && s.hitter >= 0 -> "${s.names[s.hitter]} has 1 hit - one more takes the Hitter’s Pot"
-                        else -> "Hitter’s Pot carries over to ${fmt(s.potCarry + s.stake * 3)}"
+                        else -> "Hitter’s Pot carries over to ${fmt(s.potCarry + s.potAnte * 3)}"
                     },
                     28f, Cream,
                 )
