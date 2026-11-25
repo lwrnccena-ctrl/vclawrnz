@@ -44,6 +44,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -391,7 +392,7 @@ private const val BET_CARD_W = 252f
 private fun BetCard(x: Float, amount: Int, need: Int, locked: Boolean, selected: Boolean, hard: Boolean, superHard: Boolean, focusRequester: FocusRequester? = null, onPick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(22.dp)
-    val spot = SPOTS[amount] ?: Spot("", "")
+    val spot = SPOTS[amount] ?: Spot("", "", "")
     Box(
         at(x, 316f, BET_CARD_W, 440f)
             .graphicsLayer { alpha = if (locked) 0.45f else 1f }
@@ -402,7 +403,7 @@ private fun BetCard(x: Float, amount: Int, need: Int, locked: Boolean, selected:
             .clickable { SoundFx.click(); onPick() },
     ) {
         Txt(spot.country, 22f, Gold, FontWeight.Black, center = true, modifier = at(0f, 40f, BET_CARD_W))
-        Canvas(at(16f, 72f, BET_CARD_W - 32f, 140f)) { drawSpot(amount) }
+        SpotPhoto(spot.file, at(16f, 72f, BET_CARD_W - 32f, 140f))
         Txt(spot.place, 18f, Cream, FontWeight.Medium, center = true, modifier = at(0f, 218f, BET_CARD_W))
         Txt(betMoney(amount), if (amount >= 1000000) 40f else if (amount >= 100000) 46f else 58f, Gold, FontWeight.Black, center = true, modifier = at(0f, 248f, BET_CARD_W))
         Txt("each player, each round", 18f, Cream, FontWeight.Medium, center = true, modifier = at(0f, 326f, BET_CARD_W))
@@ -417,69 +418,28 @@ private fun BetCard(x: Float, amount: Int, need: Int, locked: Boolean, selected:
     }
 }
 
-/** The place each bet is played at. */
-private data class Spot(val country: String, val place: String)
+/** The place each bet is played at, with its photo (app/src/main/assets/spots/<file>.jpg). */
+private data class Spot(val country: String, val place: String, val file: String)
 
 private val SPOTS = mapOf(
-    100 to Spot("LAS VEGAS", "The Strip"),
-    200 to Spot("JAPAN", "Mount Fuji"),
-    1000 to Spot("SINGAPORE", "Marina Bay Sands"),
-    5000 to Spot("PARIS", "Eiffel Tower"),
-    10000 to Spot("DUBAI", "Burj Khalifa"),
-    100000 to Spot("ITALY", "Colosseum"),
-    1000000 to Spot("PHILIPPINES", "Chocolate Hills"),
+    100 to Spot("LAS VEGAS", "The Strip", "vegas"),
+    200 to Spot("JAPAN", "Mount Fuji", "japan"),
+    1000 to Spot("SINGAPORE", "Marina Bay Sands", "singapore"),
+    5000 to Spot("PARIS", "Eiffel Tower", "paris"),
+    10000 to Spot("DUBAI", "Burj Khalifa", "dubai"),
+    100000 to Spot("ITALY", "Colosseum", "italy"),
+    1000000 to Spot("PHILIPPINES", "Monte Maria", "philippines"),
 )
 
-/** A small postcard of each bet's place, drawn in code with plain shapes. */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSpot(amount: Int) {
-    val w = size.width
-    val h = size.height
-    val r = androidx.compose.ui.geometry.CornerRadius(14f)
-    fun path(vararg pts: Pair<Float, Float>): androidx.compose.ui.graphics.Path =
-        androidx.compose.ui.graphics.Path().apply {
-            moveTo(pts[0].first * w, pts[0].second * h)
-            for (i in 1 until pts.size) lineTo(pts[i].first * w, pts[i].second * h)
-            close()
-        }
-    when (amount) {
-        100 -> {   // Las Vegas: a neon marquee on a night sky
-            drawRoundRect(Color(0xFF0B1B3A), Offset.Zero, size, r)
-            drawRoundRect(Color(0xFFFF2F7E), Offset(w * .14f, h * .2f), Size(w * .72f, h * .44f), androidx.compose.ui.geometry.CornerRadius(12f), style = Stroke(6f))
-            for (i in 0..6) drawCircle(Color(0xFFFFD84D), 5f, Offset(w * (.2f + i * .1f), h * .14f))
-            drawRect(Color(0xFF2A2F4A), Offset(0f, h * .8f), Size(w, h * .2f))
-        }
-        200 -> {   // Japan: Mount Fuji under a red sun
-            drawRoundRect(Color(0xFFFCE7EC), Offset.Zero, size, r)
-            drawCircle(Color(0xFFD9342B), h * .17f, Offset(w * .72f, h * .32f))
-            drawPath(path(.08f to .9f, .5f to .24f, .92f to .9f), Color(0xFF4B6584))
-            drawPath(path(.38f to .4f, .5f to .24f, .62f to .4f), Color.White)
-        }
-        1000 -> {  // Singapore: Marina Bay Sands, three towers and the sky deck
-            drawRoundRect(Color(0xFF1B2A4E), Offset.Zero, size, r)
-            for (i in 0..2) drawRect(Color(0xFF8FA3BF), Offset(w * (.14f + i * .26f), h * .36f), Size(w * .18f, h * .48f))
-            drawRoundRect(Color(0xFFC9D6E8), Offset(w * .1f, h * .26f), Size(w * .8f, h * .1f), androidx.compose.ui.geometry.CornerRadius(8f))
-            drawRect(Color(0xFF1E4E79), Offset(0f, h * .84f), Size(w, h * .16f))
-        }
-        5000 -> {  // Paris: the Eiffel Tower at dusk
-            drawRoundRect(Color(0xFF2A3C66), Offset.Zero, size, r)
-            drawPath(path(.5f to .06f, .6f to .3f, .72f to .92f, .28f to .92f, .4f to .3f), Color(0xFFC9A227))
-            drawRect(Color(0xFF2A3C66), Offset(w * .36f, h * .56f), Size(w * .28f, h * .04f))
-        }
-        10000 -> { // Dubai: Burj Khalifa in the desert
-            drawRoundRect(Color(0xFFE8B86A), Offset.Zero, size, r)
-            drawPath(path(.44f to .95f, .47f to .22f, .5f to .04f, .53f to .22f, .56f to .95f), Color(0xFFA9C4D9))
-            drawRect(Color(0xFFC08A3E), Offset(0f, h * .9f), Size(w, h * .1f))
-        }
-        100000 -> { // Italy: the Colosseum arches
-            drawRoundRect(Color(0xFFF2C078), Offset.Zero, size, r)
-            drawRoundRect(Color(0xFFC8A27A), Offset(w * .08f, h * .26f), Size(w * .84f, h * .66f), androidx.compose.ui.geometry.CornerRadius(10f))
-            for (i in 0..4) drawRoundRect(Color(0xFF4A2C1A), Offset(w * (.14f + i * .16f), h * .46f), Size(w * .1f, h * .3f), androidx.compose.ui.geometry.CornerRadius(w * .05f))
-        }
-        else -> {  // Philippines: the Chocolate Hills
-            drawRoundRect(Color(0xFF8ED1F5), Offset.Zero, size, r)
-            for ((cx, rad) in listOf(.24f to .24f, .5f to .3f, .76f to .22f)) drawCircle(Color(0xFF4E9A3A), h * rad, Offset(w * cx, h * .92f))
-            drawRect(Color(0xFF3F8130), Offset(0f, h * .9f), Size(w, h * .1f))
-        }
+/** The photo of a bet's place. */
+@Composable
+private fun SpotPhoto(file: String, modifier: Modifier) {
+    val ctx = LocalContext.current
+    val bmp = remember(file) {
+        try { ctx.assets.open("spots/$file.jpg").use { android.graphics.BitmapFactory.decodeStream(it) }?.asImageBitmap() } catch (_: Exception) { null }
+    }
+    Box(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFF0B1B3A))) {
+        if (bmp != null) androidx.compose.foundation.Image(bmp, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
     }
 }
 

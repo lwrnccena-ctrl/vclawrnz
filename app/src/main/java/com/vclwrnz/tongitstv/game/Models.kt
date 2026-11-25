@@ -99,7 +99,7 @@ data class Meld(val cards: List<Card>) {
 }
 
 /** Every combo in this hand, including ones that use a joker as a wild card (those only count in the hand, they cannot be dropped). */
-private fun meldCandidates(hand: List<Card>): List<List<Card>> {
+internal fun meldCandidates(hand: List<Card>): List<List<Card>> {
     val cand = ArrayList<List<Card>>()
     val seen = HashSet<Set<Card>>()
     fun add(c: List<Card>) { if (seen.add(c.toSet())) cand.add(c) }

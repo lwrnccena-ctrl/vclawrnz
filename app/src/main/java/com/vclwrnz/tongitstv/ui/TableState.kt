@@ -128,6 +128,8 @@ class TableState(val human: Int = 0) {
     var showDeck by mutableStateOf(false)                // the remaining deck cards are open
     var deckList by mutableStateOf<List<Card>>(emptyList())
     var sapawChoice by mutableStateOf<List<SapawOption>?>(null)   // set while you pick which meld to sapaw
+    var meldChoice by mutableStateOf<List<List<Card>>?>(null)     // set while you pick which combo to lay down
+    val sapawedMelds = mutableStateListOf<Int>()                  // YOUR melds that were sapawed: lit light yellow until the no-fight effect ends
     val chipFlights = mutableStateListOf<ChipBurst>()
     val fx = mutableStateListOf<Fx>()
     private var fxId = 0
@@ -196,7 +198,7 @@ class TableState(val human: Int = 0) {
         for (i in 0..2) { aceCount[i] = 0; aceNet[i] = 0; kingCount[i] = 0; kingNet[i] = 0; quadCount[i] = 0; quadNet[i] = 0; fightNet[i] = 0 }
         chat.clear(); sprites.clear(); melds.forEach { it.clear() }; dumped.clear(); selected.clear(); fresh.clear()
         stockCount = deckSize; countingCards = false; turn = 0; phase = Phase.DRAW; revealed = false; banner = null
-        challenge = null; result = null; showDumped = false; seq = 0; justDealt = true; dealingNow = true; delta = 0; potCarried = false; hitWinner = -1; chipFlights.clear(); fx.clear(); sapawChoice = null; viewing = false; showDeck = false; stance.clear()
+        challenge = null; result = null; showDumped = false; seq = 0; justDealt = true; dealingNow = true; delta = 0; potCarried = false; hitWinner = -1; chipFlights.clear(); fx.clear(); sapawChoice = null; meldChoice = null; sapawedMelds.clear(); viewing = false; showDeck = false; stance.clear()
     }
 
     /** On-screen rectangle of one exposed meld (same layout as [slots]). */
@@ -411,6 +413,7 @@ class TongitsTableUi(
     override suspend fun onSapawed(player: Int, target: Int, meldIndex: Int, card: Card) {
         val old = s.melds[target][meldIndex]
         s.melds[target][meldIndex] = Meld.of(old.cards + card)
+        if (target == s.human && player != s.human && meldIndex !in s.sapawedMelds) s.sapawedMelds.add(meldIndex)   // the whole meld lights up
         put(card, Zone.InMeld(target, meldIndex), true)
         SoundFx.sapaw()
         s.slots()[card]?.let { sl -> s.effect(FxKind.SAPAW, Offset(sl.x + sl.w / 2, sl.y + sl.w * 0.7f), sl.w, sl.w * 1.4f, 450L) }
@@ -455,6 +458,7 @@ class TongitsTableUi(
     }
 
     override suspend fun onTurnChanged(player: Int) {
+        if (s.turn == s.human && player != s.human) s.sapawedMelds.clear()   // your turn is over: the sapaw effect ended, you can fight again
         s.turn = player
         s.fresh.clear()
         if (s.justDealt) {
@@ -829,8 +833,21 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     fun meld() {
         if (needsDraw("meld")) return
         if (state.selected.any { it.isJoker }) { flash("Joker combos stay in your hand - they can't be dropped"); return }
-        val cards = state.selected.toList().ifEmpty { bestMelds(players[0].hand).firstOrNull { m -> m.none { it.isJoker } } ?: emptyList() }
-        if (cards.isEmpty()) flash("No meld to lay down") else act(Action.MeldCards(cards))
+        if (state.selected.isNotEmpty()) { act(Action.MeldCards(state.selected.toList())); return }
+        // Nothing selected: list every combo you could drop and let you choose (no cards jump up).
+        val options = meldCandidates(players[0].hand).filter { m -> m.none { it.isJoker } }
+            .sortedWith(compareByDescending<List<Card>> { it.size }.thenByDescending { m -> m.sumOf { it.points } })
+            .take(12)
+        when {
+            options.isEmpty() -> flash("No meld to lay down")
+            options.size == 1 -> act(Action.MeldCards(options[0]))
+            else -> state.meldChoice = options
+        }
+    }
+
+    fun chooseMeld(cards: List<Card>) {
+        state.meldChoice = null
+        act(Action.MeldCards(cards))
     }
 
     /** Order in which [sel] can be added one by one to a meld of [base], or null if they don't all fit. */
@@ -912,10 +929,10 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         }
         val s = state
         if (n == 0) {
-            if (s.result == null && s.challenge == null && s.sapawChoice == null) s.showDumped = !s.showDumped
+            if (s.result == null && s.challenge == null && s.sapawChoice == null && s.meldChoice == null) s.showDumped = !s.showDumped
             return true
         }
-        if (s.result != null || s.challenge != null || s.showDumped || s.sapawChoice != null) return true
+        if (s.result != null || s.challenge != null || s.showDumped || s.sapawChoice != null || s.meldChoice != null) return true
         when (n) {
             1 -> {
                 s.sort = when (s.sort) { SortMode.BEST -> SortMode.SUITS; SortMode.SUITS -> SortMode.RANKS; SortMode.RANKS -> SortMode.BEST }

@@ -86,6 +86,7 @@ fun TableScreen(vm: TableViewModel = viewModel(), onQuit: () -> Unit = {}) {
     BackHandler(enabled = s.viewing) { s.viewing = false }
     BackHandler(enabled = s.showDeck) { s.showDeck = false }
     BackHandler(enabled = s.sapawChoice != null) { s.sapawChoice = null }
+    BackHandler(enabled = s.meldChoice != null) { s.meldChoice = null }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF080506))) {
         val scale = minOf(maxWidth.value / 1920f, maxHeight.value / 1080f)
         Box(
@@ -93,7 +94,7 @@ fun TableScreen(vm: TableViewModel = viewModel(), onQuit: () -> Unit = {}) {
                 .graphicsLayer { scaleX = scale; scaleY = scale }
         ) {
             // While any overlay is open, nothing underneath can take D-pad focus.
-            val locked = s.result != null || s.challenge != null || s.coverStake > 0 || s.showDumped || s.sapawChoice != null || s.viewing || s.showDeck || s.countingCards
+            val locked = s.result != null || s.challenge != null || s.coverStake > 0 || s.showDumped || s.sapawChoice != null || s.meldChoice != null || s.viewing || s.showDeck || s.countingCards
             Box(Modifier.fillMaxSize().focusProperties { canFocus = !locked }) {
                 Backdrop(s, vm.mode)
                 Hud(vm, onQuit)
@@ -112,7 +113,7 @@ fun TableScreen(vm: TableViewModel = viewModel(), onQuit: () -> Unit = {}) {
                 )
                 val requesters = remember { HashMap<Card, FocusRequester>() }
                 fun reqOf(c: Card) = requesters.getOrPut(c) { FocusRequester() }
-                val myTurn = s.turn == s.human && s.result == null && s.challenge == null && s.revealed && !s.showDumped && s.sapawChoice == null
+                val myTurn = s.turn == s.human && s.result == null && s.challenge == null && s.revealed && !s.showDumped && s.sapawChoice == null && s.meldChoice == null
                 LaunchedEffect(myTurn, s.phase, handCards.size, target) {
                     if (myTurn && target != null) {
                         repeat(10) {
@@ -156,7 +157,8 @@ fun TableScreen(vm: TableViewModel = viewModel(), onQuit: () -> Unit = {}) {
                     if (slot != null) {
                         val click: (() -> Unit)? = if (sp.zone == Zone.InHand(s.human)) ({ vm.toggle(sp.card) }) else null
                         val standsAs = (sp.zone as? Zone.InMeld)?.let { z -> s.melds.getOrNull(z.p)?.getOrNull(z.i)?.stands?.get(sp.card) }
-                        SpriteCard(sp, slot, sp.card in s.selected, click, if (click != null) reqOf(sp.card) else null, sp.card in chow, standsAs, if (click != null) handKeys(sp.card) else null)
+                        SpriteCard(sp, slot, sp.card in s.selected, click, if (click != null) reqOf(sp.card) else null, sp.card in chow, standsAs, if (click != null) handKeys(sp.card) else null,
+                            (sp.zone as? Zone.InMeld)?.let { z -> z.p == s.human && z.i in s.sapawedMelds } == true)
                     }
                 }
             }
@@ -167,6 +169,7 @@ fun TableScreen(vm: TableViewModel = viewModel(), onQuit: () -> Unit = {}) {
             ChallengeOverlay(vm)
             CoverOverlay(vm)
             SapawChooser(vm)
+            MeldChooser(vm)
             ResultOverlay(vm)
             ViewBar(vm)
             DeckOverlay(s)
@@ -344,13 +347,28 @@ private fun TableLight(overlay: Boolean) {
     }
 }
 
+/** The three shades of the table's middle band (dark edges, bright centre). */
+internal class BetPalette(val dark: Color, val mid: Color, val bright: Color)
+
+/** One colour per bet: 100 red, 200 blue, 1,000 purple, 5,000 orange, 10,000 teal, 100,000 pink, 1,000,000 gold. */
+internal fun betPalette(stake: Int): BetPalette = when (stake) {
+    200 -> BetPalette(Color(0xFF04122E), Color(0xFF0B2E78), Color(0xFF1F6FE0))
+    1000 -> BetPalette(Color(0xFF1A0630), Color(0xFF4A0F80), Color(0xFF8E2FD6))
+    5000 -> BetPalette(Color(0xFF2E1404), Color(0xFF80380B), Color(0xFFE8741A))
+    10000 -> BetPalette(Color(0xFF03242A), Color(0xFF0A6070), Color(0xFF14B8C4))
+    100000 -> BetPalette(Color(0xFF2E0620), Color(0xFF800F55), Color(0xFFE0207F))
+    1000000 -> BetPalette(Color(0xFF2A2004), Color(0xFF7A5E0B), Color(0xFFE6B422))
+    else -> BetPalette(Color(0xFF2A0508), Color(0xFF6E0B15), Color(0xFFD2171F))   // 100
+}
+
 @Composable
 private fun Backdrop(s: TableState, mode: GameMode?) {
     val edge = Color(0xFF4A1A28)
+    val pal = betPalette(s.stake)   // the middle band changes colour with the bet
     // On a screen wider than 16:9 the design is letterboxed. These panels continue each band past both sides of the
     // 1920-wide design, so the bars take the same colours: nothing is stretched or cropped, and on 16:9 they sit off-screen.
     // Popups hide them, so the bars go black behind a popup, as before.
-    val overlay = s.result != null || s.challenge != null || s.coverStake > 0 || s.showDumped || s.sapawChoice != null || s.viewing || s.showDeck || s.countingCards
+    val overlay = s.result != null || s.challenge != null || s.coverStake > 0 || s.showDumped || s.sapawChoice != null || s.meldChoice != null || s.viewing || s.showDeck || s.countingCards
     val side = 1400f
     @Composable
     fun sides(y: Float, h: Float, brush: Brush, a: Float = 1f) {
@@ -360,7 +378,7 @@ private fun Backdrop(s: TableState, mode: GameMode?) {
     }
     sides(0f, 230f, SolidColor(Color(0xFF14080D)))
     sides(230f, 360f, Brush.verticalGradient(
-        0f to Color(0xFF2A0508), 0.30f to Color(0xFF6E0B15), 0.59f to Color(0xFFD2171F), 0.88f to Color(0xFF6E0B15), 1f to Color(0xFF2A0508),
+        0f to pal.dark, 0.30f to pal.mid, 0.59f to pal.bright, 0.88f to pal.mid, 1f to pal.dark,
     ))
     sides(590f, 385f, Brush.verticalGradient(listOf(Color(0xFF123D28), Color(0xFF0C2A1B))))   // same as the felt
     sides(975f, 105f, SolidColor(Color(0xFF12060A)))
@@ -373,7 +391,7 @@ private fun Backdrop(s: TableState, mode: GameMode?) {
     Panel(0f, 0f, 1920f, 230f, SolidColor(Color(0xFF14080D)))
     // The whole middle area (meld lanes + deck lane) is one vertical gradient: dark red -> bright red -> dark red.
     Panel(0f, 230f, 1920f, 360f, Brush.verticalGradient(
-        0f to Color(0xFF2A0508), 0.30f to Color(0xFF6E0B15), 0.59f to Color(0xFFD2171F), 0.88f to Color(0xFF6E0B15), 1f to Color(0xFF2A0508),
+        0f to pal.dark, 0.30f to pal.mid, 0.59f to pal.bright, 0.88f to pal.mid, 1f to pal.dark,
     ))
     Panel(0f, 590f, 1920f, 385f, Brush.verticalGradient(listOf(Color(0xFF123D28), Color(0xFF0C2A1B))))
     Panel(0f, 0f, 1920f, 230f, WeaveTexture, a = 0.6f)
@@ -385,8 +403,8 @@ private fun Backdrop(s: TableState, mode: GameMode?) {
     Panel(0f, 588f, 1920f, 4f, SolidColor(edge))
     TableLight(overlay)
 
-    // The casino name, faint, behind your cards.
-    Box(at(0f, 640f, 1690f, 120f).alpha(0.08f), contentAlignment = Alignment.Center) {
+    // The casino name, faint, in the middle of the green table (behind your cards).
+    Box(at(0f, 722f, 1920f, 120f).alpha(0.10f), contentAlignment = Alignment.Center) {
         Txt("LWRNZ CASINO", 96f, Gold, FontWeight.Black, serif = true, spacing = 14f)
     }
 
@@ -533,6 +551,7 @@ private fun Bubble(s: TableState, p: Int, x: Float, left: Boolean) {
     val m = s.chat[p]
     LaunchedEffect(m) { if (m != null) { delay(2400); if (s.chat[p] == m) s.chat.remove(p) } }
     val font = rememberJollyFont()
+    val emoji = rememberEmojiFont()
     if (m == null) return
     val pop = remember(m) { Animatable(0.4f) }
     LaunchedEffect(m) { pop.animateTo(1f, tween(260, easing = FastOutSlowInEasing)) }
@@ -547,8 +566,8 @@ private fun Bubble(s: TableState, p: Int, x: Float, left: Boolean) {
         at(x, 30f, 240f, 80f).graphicsLayer { scaleX = pop.value; scaleY = pop.value; alpha = pop.value.coerceIn(0f, 1f); rotationZ = if (left) -3f else 3f },
         contentAlignment = if (left) Alignment.CenterStart else Alignment.CenterEnd,
     ) {
-        BasicText(m.first, style = style(true))
-        BasicText(m.first, style = style(false))
+        BasicText(emojify(m.first, emoji, hide = true), style = style(true))
+        BasicText(emojify(m.first, emoji), style = style(false))
     }
 }
 
@@ -561,10 +580,11 @@ private fun Avatar(s: TableState, p: Int, x: Float, left: Boolean, glow: Float) 
     Txt(c.name, 30f, Gold, center = true, modifier = at(x - 15f, 190f, 140f))
     // What this opponent did in the current fight, under their name.
     val milky = rememberMilkyFont()
+    val emojiFont = rememberEmojiFont()
     s.stance[p]?.let { st ->
         val label = if (st == "FOLD") "🏳️ FOLD" else "⚔️ FIGHT"
         val col = if (st == "FOLD") Color(0xFF9AA3B5) else Color(0xFFE57373)
-        BasicText(label, at(x - 15f, 222f, 140f), style = TextStyle(color = col, fontSize = 24.sp, fontFamily = milky, textAlign = TextAlign.Center))
+        BasicText(emojify(label, emojiFont), at(x - 15f, 222f, 140f), style = TextStyle(color = col, fontSize = 24.sp, fontFamily = milky, textAlign = TextAlign.Center))
     }
     if (left) {
         Row(at(232f, 66f, 300f, 44f), verticalAlignment = Alignment.CenterVertically) {
@@ -817,7 +837,7 @@ private fun overlapsDeck(p: Offset, side: Float): Boolean {
 }
 
 @Composable
-private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -> Unit)?, focusRequester: FocusRequester? = null, chow: Boolean = false, standsAs: Card? = null, onKey: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null) {
+private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -> Unit)?, focusRequester: FocusRequester? = null, chow: Boolean = false, standsAs: Card? = null, onKey: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null, sapawed: Boolean = false) {
     val density = LocalDensity.current.density
     val target = Offset(slot.x, slot.y - if (selected) 26f else 0f)
     // Dealt cards leave the (enlarged) deck: start at its size, centered on it, and shrink while flying.
@@ -877,19 +897,19 @@ private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -
             .onFocusChanged { focused = it.isFocused }
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
-        if (ry <= 90f) CardFace(sp.card, w.value, slot.tint, selected || focused, chow, slot.gray, standsAs, slot.pink)
+        if (ry <= 90f) CardFace(sp.card, w.value, slot.tint, selected || focused, chow, slot.gray, standsAs, slot.pink, sapawed)
         else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(w.value, rimOn = { !overlapsDeck(pos(), w.value) }) }   // a dealt card shows its outline only once it has left the deck
     }
 }
 
 @Composable
-internal fun CardFace(card: Card, w: Float, tint: Boolean, highlight: Boolean, chow: Boolean = false, gray: Boolean = false, standsAs: Card? = null, pink: Boolean = false) {
+internal fun CardFace(card: Card, w: Float, tint: Boolean, highlight: Boolean, chow: Boolean = false, gray: Boolean = false, standsAs: Card? = null, pink: Boolean = false, yellow: Boolean = false) {
     val red = card.suit == Suit.HEARTS || card.suit == Suit.DIAMONDS
     val ink = if (red) Color(0xFFB3261E) else Ink
     val shape = RoundedCornerShape((w * .09f).dp)
     Box(
         Modifier.fillMaxSize().shadow(6.dp, shape).clip(shape)
-            .background(if (pink) Color(0xFFF2A9F0) else if (chow) Color(0xFF9EDBFF) else if (tint) Color(0xFFBFE8B0) else if (gray) Color(0xFFD3D3D3) else Color(0xFFFBF7EE))
+            .background(if (yellow) Color(0xFFFFF59D) else if (pink) Color(0xFFF2A9F0) else if (chow) Color(0xFF9EDBFF) else if (tint) Color(0xFFBFE8B0) else if (gray) Color(0xFFD3D3D3) else Color(0xFFFBF7EE))
             .then(if (highlight) Modifier.border(4.dp, Gold, shape) else Modifier)
     ) {
         // Printed-card sheen and a thin dark edge: one gradient fill, so it stays cheap with a full hand on screen.
@@ -1274,6 +1294,44 @@ private fun SapawChooser(vm: TableViewModel) {
                     .onFocusChanged { focused = it.isFocused }
                     .clickable { vm.chooseSapaw(o) }
             )
+        }
+    }
+}
+
+/** Tap MELD with nothing selected: every combo you can drop, to pick from. */
+@Composable
+private fun MeldChooser(vm: TableViewModel) {
+    val s = vm.state
+    val opts = s.meldChoice ?: return
+    Box(Modifier.requiredSize(1920.dp, 1080.dp).zIndex(260f).background(Color(0xCC000000))) {
+        Txt("Choose the combo to drop  ·  Back to cancel", 40f, Gold, FontWeight.Black, center = true, modifier = at(0f, 130f, 1920f))
+        val cols = 3
+        val cellW = 400f
+        val cellH = 150f
+        val x0 = (1920f - cols * cellW) / 2f
+        opts.forEachIndexed { idx, cards ->
+            val fr = remember { FocusRequester() }
+            var focused by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                if (idx == 0) repeat(10) {
+                    try { fr.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) }
+                }
+            }
+            val shape = RoundedCornerShape(16.dp)
+            Box(
+                at(x0 + (idx % cols) * cellW + 10f, 230f + (idx / cols) * (cellH + 14f), cellW - 20f, cellH)
+                    .clip(shape)
+                    .background(if (focused) Color(0x55F2C14E) else Color(0xE6120A0C))
+                    .border(if (focused) 8.dp else 3.dp, if (focused) Gold else Color(0x99F2C14E), shape)
+                    .focusRequester(fr)
+                    .onFocusChanged { focused = it.isFocused }
+                    .clickable { vm.chooseMeld(cards) },
+            ) {
+                val cw = 64f
+                cards.forEachIndexed { i, c ->
+                    Box(Modifier.offset((18f + i * 34f).dp, 22f.dp).size(cw.dp, (cw * 1.4f).dp)) { CardFace(c, cw, false, false) }
+                }
+            }
         }
     }
 }
