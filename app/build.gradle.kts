@@ -12,8 +12,8 @@ android {
         applicationId = "com.vclwrnz.tongitstv"
         minSdk = 24
         targetSdk = 34
-        versionCode = 24
-        versionName = "2.4"
+        versionCode = 27
+        versionName = "2.7"
     }
 
     // 1. Differentiate Mobile vs. Lightweight Android TV

@@ -80,6 +80,37 @@ internal val Ink = Color(0xFF1B1B1B)
 /** Everything is laid out in a 1920x1080 design space and scaled to fit the TV. */
 @Composable
 fun TableScreen(vm: TableViewModel = viewModel(), onQuit: () -> Unit = {}) {
+    CompositionLocalProvider(
+        LocalTablePad provides tablePadFor(vm.state),
+        LocalStake provides vm.state.stake,
+        LocalSlotPad provides slotPadFor(vm.state),
+    ) {
+        TableScreenBody(vm, onQuit)
+    }
+}
+
+/** The colour of the card outlines on the table: a dark shade of the current highlight (blue for an opponent's turn, gold for yours, green otherwise). */
+private fun tablePadFor(s: TableState): Color = when {
+    s.result == null && s.turn == s.human && s.revealed -> Color(0xFF5A4210)
+    s.result == null && s.turn != s.human -> Color(0xFF142E66)
+    else -> Color(0xFF0D2A1B)
+}
+
+/** The pad under the deck and the dump: dark gold on your turn, dark blue on an opponent's turn, the usual dark red otherwise. */
+private fun slotPadFor(s: TableState): Color = when {
+    s.result == null && s.turn == s.human && s.revealed -> Color(0xFF5A4210)
+    s.result == null && s.turn != s.human -> Color(0xFF142E66)
+    else -> Color(0xFF3A0810)
+}
+
+private val LocalTablePad = compositionLocalOf { Color(0xFFFBF7EE) }
+
+private val LocalStake = compositionLocalOf { 100 }
+
+private val LocalSlotPad = compositionLocalOf { Color(0xFF3A0810) }
+
+@Composable
+private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     val s = vm.state
     BackHandler(enabled = true) { onQuit() }
     BackHandler(enabled = s.showDumped) { s.showDumped = false }
@@ -707,7 +738,8 @@ private fun StockPile(count: Int, enabled: Boolean, dealing: Boolean, onClick: (
     // Big while the cards are dealt out of it, then back to its normal size (scaled around its center).
     val grow by animateFloatAsState(if (dealing) DEAL_DECK_SCALE else 1f, tween(300, easing = FastOutSlowInEasing), label = "deckGrow")
     // The deck slot, then the deck on top of it with the remaining-card count above it.
-    Box(at(814f, 366f, 304f, 174f).background(Color(0xFF3A0810), RoundedCornerShape(6.dp)).border(3.dp, Color(0x66000000), RoundedCornerShape(6.dp)))
+    val slotPad = LocalSlotPad.current
+    Box(at(814f, 366f, 304f, 174f).background(slotPad, RoundedCornerShape(6.dp)).border(3.dp, Color(0x66000000), RoundedCornerShape(6.dp)))
     Box(
         at(STOCK_POS.x, STOCK_POS.y, STOCK_W, STOCK_W * 1.4f).zIndex(100f)   // over the cards, so a dealt card comes out from under the deck
             .border(if (focused) 5.dp else 0.dp, Color.White, RoundedCornerShape(9.dp))   // white edge around the deck
@@ -721,7 +753,7 @@ private fun StockPile(count: Int, enabled: Boolean, dealing: Boolean, onClick: (
             for (i in edges downTo 1) {
                 Box(Modifier.offset(0.dp, (i * 3).dp).fillMaxSize().clip(RoundedCornerShape((STOCK_W * .09f).dp)).background(if (i % 2 == 0) Color(0xFF5A100C) else Color(0xFFCFC6AE)))
             }
-            CardBack(STOCK_W)
+            CardBack(STOCK_W, rimOn = { false })   // no inner outline on the deck: the flying cards keep their edge outline
         }
         Box(
             Modifier.align(Alignment.Center).size(54.dp)
@@ -837,6 +869,7 @@ private fun FxView(f: Fx, s: TableState) {
 @Composable
 private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -> Unit)?, focusRequester: FocusRequester? = null, chow: Boolean = false, standsAs: Card? = null, onKey: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null, sapawed: Boolean = false, plain: Boolean = false) {
     val density = LocalDensity.current.density
+    val pad = LocalTablePad.current
     val target = Offset(slot.x, slot.y - if (selected) 26f else 0f)
     // Dealt cards leave the (enlarged) deck: start at its size, centered on it, and shrink while flying.
     val bigW = STOCK_W * DEAL_DECK_SCALE
@@ -896,7 +929,7 @@ private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         if (ry <= 90f) CardFace(sp.card, w.value, slot.tint && !plain, selected || focused, chow && !plain, slot.gray && !plain, standsAs, slot.pink && !plain, sapawed && !plain)
-        else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(w.value) }   // every card back keeps its outline at the edge
+        else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(w.value, rimColor = pad) }   // every card back keeps its outline at the edge, in the table's colour
     }
 }
 
@@ -999,10 +1032,71 @@ private fun DrawScope.drawFigure(ink: Color) {
     drawPath(body, ink)
 }
 
+/** A minimal country symbol for the bet the table is played at, drawn in the middle of the card back. The 1,000,000 bet is the Philippines: three stars and a sun with eight rays. */
+private fun DrawScope.drawCountryEmblem(stake: Int) {
+    val u = size.width
+    val cx = size.width / 2f
+    val cy = size.height / 2f
+    val cream = Color(0xFFFBF7EE)
+    val gold = Color(0xFFFFE98A)
+    when (stake) {
+        100 -> drawEmblemStar(cx, cy, u * .22f, cream)                                   // USA (Las Vegas): a star
+        200 -> drawCircle(cream, u * .2f, Offset(cx, cy))                               // Japan: the sun as a disc
+        1000 -> {                                                                       // Singapore: a crescent and five stars
+            drawArc(cream, 120f, 300f, false, Offset(cx - u * .2f, cy - u * .2f), Size(u * .4f, u * .4f), style = Stroke(u * .05f))
+            for (i in 0 until 5) {
+                val a = Math.toRadians(-150.0 + i * 30.0)
+                drawEmblemStar(cx + u * .34f * Math.cos(a).toFloat(), cy + u * .34f * Math.sin(a).toFloat(), u * .06f, cream)
+            }
+        }
+        5000 -> {                                                                       // Paris: the Eiffel tower outline
+            val tower = androidx.compose.ui.graphics.Path().apply {
+                moveTo(cx, cy - u * .25f); lineTo(cx + u * .12f, cy + u * .22f); lineTo(cx - u * .12f, cy + u * .22f); close()
+            }
+            drawPath(tower, cream, style = Stroke(u * .025f))
+            drawLine(cream, Offset(cx - u * .09f, cy), Offset(cx + u * .09f, cy), strokeWidth = u * .025f)
+        }
+        10000 -> for ((i, c) in listOf(Color(0xFF1B7F3B), cream, Color(0xFF111111)).withIndex()) {   // UAE (Dubai): horizontal stripes
+            drawRect(c, Offset(cx - u * .2f, cy - u * .15f + i * u * .1f), Size(u * .4f, u * .08f))
+        }
+        100000 -> for ((i, c) in listOf(Color(0xFF1B7F3B), cream, Color(0xFFD32F2F)).withIndex()) {   // Italy: vertical stripes
+            drawRect(c, Offset(cx - u * .15f + i * u * .1f, cy - u * .22f), Size(u * .1f, u * .44f))
+        }
+        else -> {                                                                       // Philippines: a sun with eight rays and three stars
+            drawCircle(gold, u * .11f, Offset(cx, cy - u * .1f))
+            for (k in 0 until 8) {
+                val a = Math.toRadians(k * 45.0)
+                drawLine(
+                    gold,
+                    Offset(cx + u * .16f * Math.cos(a).toFloat(), cy - u * .1f + u * .16f * Math.sin(a).toFloat()),
+                    Offset(cx + u * .26f * Math.cos(a).toFloat(), cy - u * .1f + u * .26f * Math.sin(a).toFloat()),
+                    strokeWidth = u * .03f,
+                )
+            }
+            for (x in listOf(-.18f, 0f, .18f)) drawEmblemStar(cx + u * x, cy + u * .26f, u * .07f, gold)
+        }
+    }
+}
+
+/** A five-point star. */
+private fun DrawScope.drawEmblemStar(cx: Float, cy: Float, r: Float, color: Color) {
+    val p = androidx.compose.ui.graphics.Path()
+    for (i in 0 until 10) {
+        val rad = if (i % 2 == 0) r else r * .4f
+        val a = Math.toRadians(-90.0 + i * 36.0)
+        val x = cx + rad * Math.cos(a).toFloat()
+        val y = cy + rad * Math.sin(a).toFloat()
+        if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+    }
+    p.close()
+    drawPath(p, color)
+}
+
 @Composable
-private fun CardBack(w: Float, rimOn: () -> Boolean = { true }) {
+private fun CardBack(w: Float, rimOn: () -> Boolean = { true }, rimColor: Color = Color(0xFFFBF7EE)) {
     val shape = RoundedCornerShape((w * .09f).dp)
     val rimW = (w * .035f).coerceAtLeast(2f)
+    val stake = LocalStake.current
     Box(
         Modifier.fillMaxSize().shadow(4.dp, shape).clip(shape)
             .background(
@@ -1013,11 +1107,12 @@ private fun CardBack(w: Float, rimOn: () -> Boolean = { true }) {
             )
             .drawWithContent {
                 drawContent()
+                drawCountryEmblem(stake)
                 // The cream outline, drawn here rather than as a border so it can be held back while a dealt card is leaving the deck.
                 if (rimOn()) {
                     val s = rimW.dp.toPx()
                     drawRoundRect(
-                        color = Color(0xFFFBF7EE),
+                        color = rimColor,
                         topLeft = Offset(s / 2f, s / 2f),
                         size = androidx.compose.ui.geometry.Size(size.width - s, size.height - s),
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius((w * .09f).dp.toPx() - s / 2f),
