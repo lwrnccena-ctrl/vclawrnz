@@ -1,6 +1,20 @@
 package com.vclwrnz.tongitstv.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
@@ -336,45 +350,115 @@ fun BetScreen(
     }
     val spot = SPOTS[chosen] ?: Spot("", "", "")
     val chosenNeed = STAKE_TIERS.firstOrNull { it.second == chosen }?.first ?: chosen
+
+    // The screen takes its colours from the photo of the chosen bet and fades to the next one's when you move.
+    val ctx = LocalContext.current
+    val palettes by produceState(emptyMap<Int, SpotColors>()) {
+        value = withContext(Dispatchers.Default) { SPOTS.mapValues { spotColors(ctx, it.value.file) } }
+    }
+    val sc = palettes[chosen] ?: NeutralSpot
+    val tint = tween<Color>(900, easing = FastOutSlowInEasing)
+    val cMid = animateColorAsState(sc.mid, tint, label = "mid")      // States are read only while drawing, so a fade
+    val cDark = animateColorAsState(sc.dark, tint, label = "dark")   // redraws the background without recomposing the screen.
+    val cGlow = animateColorAsState(sc.glow, tint, label = "glow")
+    val cSide = animateColorAsState(sc.side, tint, label = "side")
+    val loop = rememberInfiniteTransition(label = "bet")
+    val clock = loop.animateFloat(0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing), RepeatMode.Restart), label = "clock")
+    val bob = loop.animateFloat(-9f, 9f, infiniteRepeatable(tween(3200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bob")
+    val burst = remember { Animatable(1f) }                          // the soft glow that ripples out when the bet changes
+    LaunchedEffect(chosen) { burst.snapTo(0f); burst.animateTo(1f, tween(1100, easing = FastOutSlowInEasing)) }
+    val pop = remember { Animatable(1f) }                            // the photo card squashes in and springs back when the bet changes
+    LaunchedEffect(chosen) { pop.snapTo(0.93f); pop.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow)) }
+    val density = LocalDensity.current.density
+
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF080506))) {
+        // Background: drawn at real screen size, so it fills any aspect ratio. Tinted by the photo, with light beams, drifting lights and the burst.
+        Box(Modifier.fillMaxSize().drawBehind {
+            val w = size.width; val h = size.height
+            val breath = 0.9f + 0.1f * wave(clock.value, 2, 0f)
+            drawRect(cDark.value)
+            drawRect(Brush.radialGradient(listOf(cMid.value.copy(alpha = breath), cMid.value.copy(alpha = 0.55f * breath), Color.Transparent), Offset(w / 2f, h * 0.38f), w * 0.62f))
+            drawRect(Brush.radialGradient(listOf(cSide.value.copy(alpha = 0.8f), Color.Transparent), Offset(w * 0.04f, h), w * 0.4f))
+            drawRect(Brush.radialGradient(listOf(cSide.value.copy(alpha = 0.7f), Color.Transparent), Offset(w * 0.98f, h * 0.96f), w * 0.4f))
+            for ((bx, lean) in listOf(0.14f to -0.1f, 0.5f to 0f, 0.86f to 0.1f)) {
+                val x = w * bx; val spread = h * 0.28f; val dx = h * lean
+                val beam = Path().apply {
+                    moveTo(x - 40f, 0f); lineTo(x + 40f, 0f)
+                    lineTo(x + spread + dx, h * 0.8f); lineTo(x - spread + dx, h * 0.8f); close()
+                }
+                drawPath(beam, Brush.verticalGradient(listOf(cGlow.value.copy(alpha = 0.3f * breath), Color.Transparent), 0f, h * 0.8f))
+            }
+            for (i in 0 until 12) {   // slow floating lights
+                val c = Offset(w * ((i * 0.137f + 0.05f) % 1f), h * ((i * 0.291f + 0.1f) % 1f) + 22f * wave(clock.value, 1 + i % 3, i * 0.17f))
+                val r = h * (0.016f + 0.02f * ((i * 7) % 5) / 4f)
+                drawCircle(Brush.radialGradient(listOf(cGlow.value.copy(alpha = 0.5f), Color.Transparent), c, r), r, c)
+            }
+            val e = burst.value
+            if (e < 1f) {
+                val r = h * (0.12f + 1.1f * e); val c = Offset(w / 2f, h * 0.41f)
+                drawCircle(Brush.radialGradient(listOf(cGlow.value.copy(alpha = 0.6f * (1f - e)), cGlow.value.copy(alpha = 0.2f * (1f - e)), Color.Transparent), c, r), r, c)
+            }
+            drawRect(Brush.radialGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f), center = Offset(w / 2f, h * 0.48f), radius = w * 0.75f))
+        })
         val scale = minOf(maxWidth.value / 1920f, maxHeight.value / 1080f)
         Box(
             Modifier.align(Alignment.Center).requiredSize(1920.dp, 1080.dp)
                 .graphicsLayer { scaleX = scale; scaleY = scale }
         ) {
-            // Same bands as the main page.
-            Box(at(0f, 0f, 1920f, 1080f).background(Brush.radialGradient(listOf(Color(0xFF16452D), Color(0xFF07140D)))))
-            Box(at(0f, 120f, 1920f, 180f).background(Brush.radialGradient(listOf(Color(0xFFFF2F7E), Color(0xFFB0124F), Color(0xFF5A0820)))))
-            Box(at(0f, 0f, 1920f, 120f).background(Color(0xFF14080D)))
-            Box(at(0f, 960f, 1920f, 120f).background(Color(0xFF12060A)))
-            WideSides(listOf(
-                Triple(0f, 1080f, Color(0xFF07140D)),
-                Triple(120f, 180f, Color(0xFF5A0820)),
-                Triple(0f, 120f, Color(0xFF14080D)),
-                Triple(960f, 120f, Color(0xFF12060A)),
-            ))
+            // Header: a floating pill.
+            Box(
+                at(440f, 20f, 1040f, 192f).shadow(20.dp, RoundedCornerShape(96.dp)).drawBehind {
+                    val r = CornerRadius(size.height / 2f)
+                    drawRoundRect(Brush.verticalGradient(listOf(cMid.value.copy(alpha = 0.8f), cDark.value.copy(alpha = 0.95f))), cornerRadius = r)
+                    drawRoundRect(cGlow.value.copy(alpha = 0.5f), cornerRadius = r, style = Stroke(3.dp.toPx()))
+                }
+            )
+            Txt("LWRNZ CASINO", 28f, Gold, FontWeight.Black, spacing = 8f, center = true, modifier = at(0f, 36f, 1920f))
+            Txt("Choose your bet", 56f, Cream, FontWeight.Black, spacing = 2f, center = true, modifier = at(0f, 72f, 1920f))
+            Txt("${mode.title}  ·  Your balance ${betMoney(balance)}", 26f, Gold, FontWeight.Bold, spacing = 2f, center = true, modifier = at(0f, 150f, 1920f))
 
-            Txt("LWRNZ CASINO", 40f, Gold, FontWeight.Black, spacing = 6f, center = true, modifier = at(0f, 36f, 1920f))
-            Txt("Choose your bet", 60f, Cream, FontWeight.Black, spacing = 2f, center = true, modifier = at(0f, 96f, 1920f))
-            Txt("${mode.title}  ·  Your balance ${betMoney(balance)}", 26f, Gold, FontWeight.Bold, spacing = 2f, center = true, modifier = at(0f, 176f, 1920f))
+            // The photo card: rounded, floating, with a glow in the photo's colour.
+            val heroShape = RoundedCornerShape(44.dp)
+            Box(
+                at(60f, 232f, 1800f, 430f)
+                    .graphicsLayer { translationY = bob.value * density; scaleX = pop.value; scaleY = pop.value }
+                    .drawBehind {
+                        drawRoundRect(
+                            Brush.radialGradient(listOf(cGlow.value.copy(alpha = 0.38f), Color.Transparent), center, size.width * 0.55f),
+                            topLeft = Offset(-120f, -120f), size = Size(size.width + 240f, size.height + 240f), cornerRadius = CornerRadius(160f),
+                        )
+                    }
+            ) {
+                Box(Modifier.fillMaxSize().shadow(28.dp, heroShape, clip = true)) {
+                    SpotPhoto(spot.file, Modifier.fillMaxSize(), 44f)
+                    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xE0060C09), 0.4f to Color(0x8C060C09), 0.72f to Color.Transparent)))
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.12f), 0.3f to Color.Transparent)))
+                    Box(Modifier.fillMaxSize().drawBehind {
+                        drawRoundRect(cGlow.value.copy(alpha = 0.7f), cornerRadius = CornerRadius(44.dp.toPx()), style = Stroke(3.dp.toPx()))
+                    })
+                    Txt(spot.country, 26f, Gold, FontWeight.Black, spacing = 3f, modifier = at(56f, 32f, 800f))
+                    Txt(spot.place, 46f, Cream, FontWeight.Black, modifier = at(56f, 68f, 800f))
+                    Txt(betMoney(chosen), 110f, Gold, FontWeight.Black, modifier = at(56f, 122f, 800f))
+                    Txt("Winner takes ${betMoney(chosen * 3)}", 32f, Cream, FontWeight.Bold, modifier = at(56f, 282f, 800f))
+                    Txt("Each player pays ${betMoney(chosen + chosen / 2)}", 26f, Cream, FontWeight.Medium, modifier = at(56f, 330f, 800f))
+                    if (balance < chosenNeed) Txt("Locked: needs ${betMoney(chosenNeed)}", 24f, Color(0xFFE57373), FontWeight.Black, modifier = at(56f, 372f, 800f))
+                }
+            }
 
-            // The table: the picture of the chosen place, with its bet details.
-            SpotPhoto(spot.file, at(40f, 230f, 1840f, 470f))
-            Box(at(40f, 230f, 920f, 470f).background(Color(0x990B0F0D)))
-            Txt(spot.country, 26f, Gold, FontWeight.Black, spacing = 3f, modifier = at(96f, 262f, 800f))
-            Txt(spot.place, 46f, Cream, FontWeight.Black, modifier = at(96f, 298f, 800f))
-            Txt(betMoney(chosen), 110f, Gold, FontWeight.Black, modifier = at(96f, 352f, 800f))
-            Txt("Winner takes ${betMoney(chosen * 3)}", 32f, Cream, FontWeight.Bold, modifier = at(96f, 520f, 800f))
-            Txt("Each player pays ${betMoney(chosen + chosen / 2)}", 26f, Cream, FontWeight.Medium, modifier = at(96f, 566f, 800f))
-            if (balance < chosenNeed) Txt("Locked: needs ${betMoney(chosenNeed)}", 24f, Color(0xFFE57373), FontWeight.Black, modifier = at(96f, 620f, 800f))
-
-            // The chip rail: one round photo chip per bet, in the bet's colour.
+            // The chip rail: a rounded glass tray holding one floating photo chip per bet, in the bet's colour.
+            Box(
+                at(60f, 688f, 1800f, 282f).shadow(22.dp, RoundedCornerShape(64.dp)).drawBehind {
+                    val r = CornerRadius(64.dp.toPx())
+                    drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.13f), cDark.value.copy(alpha = 0.45f))), cornerRadius = r)
+                    drawRoundRect(cGlow.value.copy(alpha = 0.35f), cornerRadius = r, style = Stroke(2.dp.toPx()))
+                }
+            )
             STAKE_TIERS.forEachIndexed { i, (tierNeed, amount) ->
                 val cx = 210f + 250f * i
                 val sel = amount == chosen
                 val locked = balance < tierNeed
                 PhotoChip(
-                    cx, 840f, if (sel) 66f else 58f, SPOTS[amount] ?: Spot("", "", ""), betPalette(amount).bright,
+                    cx, 820f, 66f, SPOTS[amount] ?: Spot("", "", ""), betPalette(amount).bright,
                     sel, locked, if (i == 0) firstTile else null,
                 ) {
                     if (!locked) {
@@ -382,11 +466,11 @@ fun BetScreen(
                         if (isHardBet(amount)) opponents.removeAll { it !in HARD_NAMES }
                     } else say("Needs a balance of ${betMoney(tierNeed)} to play the ${betMoney(amount)} bet")
                 }
-                if (isSuperHard(amount)) Txt("Super hardcore", 18f, Color(0xFFFF4F6E), FontWeight.Black, center = true, modifier = at(cx - 150f, 748f, 300f))
-                else if (isHardBet(amount)) Txt("Hard", 20f, Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(cx - 150f, 748f, 300f))
-                Txt(betMoney(amount), 24f, Cream, FontWeight.Medium, center = true, modifier = at(cx - 150f, 920f, 300f))
-                if (sel) Txt("Selected", 22f, Gold, FontWeight.Black, center = true, modifier = at(cx - 150f, 950f, 300f))
-                else if (locked) Txt("Needs ${betMoney(tierNeed)}", 20f, Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(cx - 150f, 950f, 300f))
+                if (isSuperHard(amount)) Txt("Super hardcore", 18f, Color(0xFFFF4F6E), FontWeight.Black, center = true, modifier = at(cx - 150f, 726f, 300f))
+                else if (isHardBet(amount)) Txt("Hard", 20f, Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(cx - 150f, 726f, 300f))
+                Txt(betMoney(amount), 24f, Cream, FontWeight.Medium, center = true, modifier = at(cx - 150f, 900f, 300f))
+                if (sel) Txt("Selected", 22f, Gold, FontWeight.Black, center = true, modifier = at(cx - 150f, 930f, 300f))
+                else if (locked) Txt("Needs ${betMoney(tierNeed)}", 20f, Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(cx - 150f, 930f, 300f))
             }
 
             val msg = notice
@@ -394,6 +478,37 @@ fun BetScreen(
             PlayButton(playButton) { onPick(emptyList(), chosen) }
         }
     }
+}
+
+/** The colours a bet's photo gives the screen: [mid] its main tint, [dark] the base, [glow] a bright accent, [side] a second hue from the photo. */
+internal class SpotColors(val mid: Color, val dark: Color, val glow: Color, val side: Color)
+
+private val NeutralSpot = SpotColors(Color(0xFF3A2A20), Color(0xFF0A0806), Color(0xFFFFC88C), Color(0xFF3F1F1F))
+
+/** Picks a photo's main hue and a second, different hue: a 24-bin hue histogram weighted by saturation and brightness, skipping the sky strip. */
+private fun spotColors(ctx: android.content.Context, file: String): SpotColors {
+    val bmp = try { ctx.assets.open("spots/$file.jpg").use { android.graphics.BitmapFactory.decodeStream(it) } } catch (_: Exception) { null }
+        ?: return NeutralSpot
+    val small = android.graphics.Bitmap.createScaledBitmap(bmp, 64, 36, true)
+    val px = IntArray(64 * 36)
+    small.getPixels(px, 0, 64, 0, 0, 64, 36)
+    val bins = FloatArray(24)
+    val hsv = FloatArray(3)
+    for (i in 7 * 64 until px.size) {
+        android.graphics.Color.colorToHSV(px[i], hsv)
+        if (hsv[1] > 0.25f && hsv[2] > 0.25f) bins[(hsv[0] / 15f).toInt().coerceIn(0, 23)] += hsv[1] * hsv[1] * hsv[2]
+    }
+    var p = 0
+    for (k in 1 until 24) if (bins[k] > bins[p]) p = k
+    var s = -1
+    var sv = 0f
+    for (k in 0 until 24) {
+        val d = minOf(abs(k - p), 24 - abs(k - p))
+        if (d >= 3 && bins[k] > sv) { sv = bins[k]; s = k }
+    }
+    val hp = if (bins[p] <= 0f) 40f else (p + 0.5f) * 15f   // a grey photo falls back to gold
+    val hs = if (s >= 0 && sv > bins[p] * 0.12f) (s + 0.5f) * 15f else (hp + 29f) % 360f
+    return SpotColors(Color.hsv(hp, 0.82f, 0.78f), Color.hsv(hp, 0.8f, 0.09f), Color.hsv(hp, 0.5f, 1f), Color.hsv(hs, 0.8f, 0.8f))
 }
 
 /** Two opponents from the roster, leaving out the pair who sat down last time when there are enough others. */
@@ -418,9 +533,15 @@ private fun PhotoChip(
     val bmp = remember(spot.file) {
         try { ctx.assets.open("spots/${spot.file}.jpg").use { android.graphics.BitmapFactory.decodeStream(it) }?.asImageBitmap() } catch (_: Exception) { null }
     }
+    // Springs with a little overshoot: the chip jumps up and settles, and the one you left shrinks back with a wobble.
+    val bounce = spring<Float>(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow)
+    val lift = animateFloatAsState(if (selected || focused) -18f else 0f, bounce, label = "chipLift")
+    val grow = animateFloatAsState(if (selected) 1f else if (focused) 0.95f else 0.88f, bounce, label = "chipGrow")
+    val density = LocalDensity.current.density
     Box(
         at(cx - r, cy - r, 2 * r, 2 * r)
-            .graphicsLayer { alpha = if (locked) 0.4f else 1f }
+            .graphicsLayer { alpha = if (locked) 0.4f else 1f; translationY = lift.value * density; scaleX = grow.value; scaleY = grow.value }
+            .shadow(if (selected) 20.dp else 10.dp, CircleShape, ambientColor = ring, spotColor = ring)
             .clip(CircleShape).background(Color(0xFF0B1B3A))
             .border(if (focused) 8.dp else if (selected) 7.dp else 5.dp, if (focused) Color.White else ring, CircleShape)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
@@ -446,12 +567,12 @@ internal val SPOTS = mapOf(
 
 /** The photo of a bet's place. */
 @Composable
-private fun SpotPhoto(file: String, modifier: Modifier) {
+private fun SpotPhoto(file: String, modifier: Modifier, radius: Float = 14f) {
     val ctx = LocalContext.current
     val bmp = remember(file) {
         try { ctx.assets.open("spots/$file.jpg").use { android.graphics.BitmapFactory.decodeStream(it) }?.asImageBitmap() } catch (_: Exception) { null }
     }
-    Box(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFF0B1B3A))) {
+    Box(modifier.clip(RoundedCornerShape(radius.dp)).background(Color(0xFF0B1B3A))) {
         if (bmp != null) androidx.compose.foundation.Image(bmp, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
     }
 }
@@ -489,10 +610,11 @@ private fun CheckBadge(modifier: Modifier) {
 @Composable
 private fun PlayButton(focusRequester: FocusRequester, onPlay: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(34.dp)
     Box(
-        at(810f, 990f, 300f, 64f)
-            .clip(shape).background(Gold)
+        at(800f, 988f, 320f, 68f)
+            .shadow(18.dp, shape, ambientColor = Gold, spotColor = Gold)
+            .clip(shape).background(Brush.verticalGradient(listOf(Color(0xFFFFE08A), Gold, Color(0xFFD79D2C))))
             .border(if (focused) 6.dp else 0.dp, if (focused) Color.White else Color.Transparent, shape)
             .focusRequester(focusRequester)
             .onFocusChanged { focused = it.isFocused }
