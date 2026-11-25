@@ -55,6 +55,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -261,6 +262,15 @@ private fun BetSelection(
     Box(
         Modifier.fillMaxSize()
             .graphicsLayer { val f = seg(t(), 0f, 0.25f); alpha = 1f - f; translationY = -24f * f * density }
+            .pointerInput(active, idx) {
+                if (!active) return@pointerInput
+                var drag = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { drag = 0f },
+                    onDragEnd = { if (drag < -80f) move(1) else if (drag > 80f) move(-1) },
+                    onHorizontalDrag = { _, dx -> drag += dx },
+                )
+            }
             .then(
                 if (active) Modifier.focusRequester(focus).onKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) false
@@ -306,7 +316,7 @@ private fun BetSelection(
         // The hint sits in your bar, where the number-key buttons come in later.
         val msg = notice
         Box(at(1000f, 1020f, 830f, 40f), contentAlignment = Alignment.CenterEnd) {
-            Txt(msg ?: "Left / Right: choose  ·  OK: play  ·  Back: main page", 24f, if (msg != null) Color(0xFFE57373) else Cream, FontWeight.Medium)
+            Txt(msg ?: "Left / Right or swipe: choose  ·  OK: play  ·  Back: main page", 24f, if (msg != null) Color(0xFFE57373) else Cream, FontWeight.Medium)
         }
     }
 }
