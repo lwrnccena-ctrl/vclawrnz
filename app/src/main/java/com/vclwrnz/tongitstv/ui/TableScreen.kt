@@ -81,7 +81,6 @@ internal val Ink = Color(0xFF1B1B1B)
 @Composable
 fun TableScreen(vm: TableViewModel = viewModel(), onQuit: () -> Unit = {}) {
     CompositionLocalProvider(
-        LocalTablePad provides tablePadFor(vm.state),
         LocalStake provides vm.state.stake,
         LocalSlotPad provides slotPadFor(vm.state),
     ) {
@@ -89,21 +88,8 @@ fun TableScreen(vm: TableViewModel = viewModel(), onQuit: () -> Unit = {}) {
     }
 }
 
-/** The colour of the card outlines on the table: a dark shade of the current highlight (blue for an opponent's turn, gold for yours, green otherwise). */
-private fun tablePadFor(s: TableState): Color = when {
-    s.result == null && s.turn == s.human && s.revealed -> Color(0xFF5A4210)
-    s.result == null && s.turn != s.human -> Color(0xFF142E66)
-    else -> Color(0xFF0D2A1B)
-}
-
-/** The pad under the deck and the dump: dark gold on your turn, dark blue on an opponent's turn, the usual dark red otherwise. */
-private fun slotPadFor(s: TableState): Color = when {
-    s.result == null && s.turn == s.human && s.revealed -> Color(0xFF5A4210)
-    s.result == null && s.turn != s.human -> Color(0xFF142E66)
-    else -> Color(0xFF3A0810)
-}
-
-private val LocalTablePad = compositionLocalOf { Color(0xFFFBF7EE) }
+/** The pad under the deck and the dump takes the table's middle colour, so it changes with the bet. */
+private fun slotPadFor(s: TableState): Color = betPalette(s.stake).mid
 
 private val LocalStake = compositionLocalOf { 100 }
 
@@ -869,7 +855,6 @@ private fun FxView(f: Fx, s: TableState) {
 @Composable
 private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -> Unit)?, focusRequester: FocusRequester? = null, chow: Boolean = false, standsAs: Card? = null, onKey: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null, sapawed: Boolean = false, plain: Boolean = false) {
     val density = LocalDensity.current.density
-    val pad = LocalTablePad.current
     val target = Offset(slot.x, slot.y - if (selected) 26f else 0f)
     // Dealt cards leave the (enlarged) deck: start at its size, centered on it, and shrink while flying.
     val bigW = STOCK_W * DEAL_DECK_SCALE
@@ -929,7 +914,7 @@ private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         if (ry <= 90f) CardFace(sp.card, w.value, slot.tint && !plain, selected || focused, chow && !plain, slot.gray && !plain, standsAs, slot.pink && !plain, sapawed && !plain)
-        else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(w.value, rimColor = pad) }   // every card back keeps its outline at the edge, in the table's colour
+        else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(w.value) }   // every card back keeps its white outline at the edge
     }
 }
 

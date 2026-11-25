@@ -324,7 +324,7 @@ fun BetScreen(
     onPick: (opponents: List<String>, stake: Int) -> Unit, onBack: () -> Unit,
 ) {
     BackHandler(enabled = true) { onBack() }
-    val opponents = remember { mutableStateListOf<String>() }   // starts with nobody chosen
+    val opponents = remember { mutableStateListOf<String>() }   // nobody is chosen: the opponents are drawn at random
     var chosen by remember { mutableStateOf(stake) }              // the bet: the highest one your balance allows, until you pick another
     var notice by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(notice) { if (notice != null) { delay(1800); notice = null } }
@@ -334,6 +334,8 @@ fun BetScreen(
     LaunchedEffect(Unit) {
         repeat(10) { try { firstTile.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) } }
     }
+    val spot = SPOTS[chosen] ?: Spot("", "", "")
+    val chosenNeed = STAKE_TIERS.firstOrNull { it.second == chosen }?.first ?: chosen
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF080506))) {
         val scale = minOf(maxWidth.value / 1920f, maxHeight.value / 1080f)
         Box(
@@ -353,25 +355,43 @@ fun BetScreen(
             ))
 
             Txt("LWRNZ CASINO", 40f, Gold, FontWeight.Black, spacing = 6f, center = true, modifier = at(0f, 36f, 1920f))
-            Txt("YOUR BET", 70f, Cream, FontWeight.Black, spacing = 4f, center = true, modifier = at(0f, 128f, 1920f))
-            Txt("${mode.title}   ·   Your balance ${betMoney(balance)}", 28f, Gold, FontWeight.Bold, spacing = 3f, center = true, modifier = at(0f, 240f, 1920f))
+            Txt("Choose your bet", 60f, Cream, FontWeight.Black, spacing = 2f, center = true, modifier = at(0f, 96f, 1920f))
+            Txt("${mode.title}  ·  Your balance ${betMoney(balance)}", 26f, Gold, FontWeight.Bold, spacing = 2f, center = true, modifier = at(0f, 176f, 1920f))
 
-            STAKE_TIERS.forEachIndexed { i, (need, amount) ->
-                BetCard(
-                    x = 20f + i * 268f, amount = amount, need = need, locked = balance < need, selected = amount == chosen,
-                    hard = isHardBet(amount), superHard = isSuperHard(amount), focusRequester = if (i == 0) firstTile else null,
+            // The table: the picture of the chosen place, with its bet details.
+            SpotPhoto(spot.file, at(40f, 230f, 1840f, 470f))
+            Box(at(40f, 230f, 920f, 470f).background(Color(0x990B0F0D)))
+            Txt(spot.country, 26f, Gold, FontWeight.Black, spacing = 3f, modifier = at(96f, 262f, 800f))
+            Txt(spot.place, 46f, Cream, FontWeight.Black, modifier = at(96f, 298f, 800f))
+            Txt(betMoney(chosen), 110f, Gold, FontWeight.Black, modifier = at(96f, 352f, 800f))
+            Txt("Winner takes ${betMoney(chosen * 3)}", 32f, Cream, FontWeight.Bold, modifier = at(96f, 520f, 800f))
+            Txt("Each player pays ${betMoney(chosen + chosen / 2)}", 26f, Cream, FontWeight.Medium, modifier = at(96f, 566f, 800f))
+            if (balance < chosenNeed) Txt("Locked: needs ${betMoney(chosenNeed)}", 24f, Color(0xFFE57373), FontWeight.Black, modifier = at(96f, 620f, 800f))
+
+            // The chip rail: one round photo chip per bet, in the bet's colour.
+            STAKE_TIERS.forEachIndexed { i, (tierNeed, amount) ->
+                val cx = 210f + 250f * i
+                val sel = amount == chosen
+                val locked = balance < tierNeed
+                PhotoChip(
+                    cx, 840f, if (sel) 66f else 58f, SPOTS[amount] ?: Spot("", "", ""), betPalette(amount).bright,
+                    sel, locked, if (i == 0) firstTile else null,
                 ) {
-                    if (balance >= need) {
+                    if (!locked) {
                         chosen = amount
                         if (isHardBet(amount)) opponents.removeAll { it !in HARD_NAMES }
-                    } else say("Needs a balance of ${betMoney(need)} to play the ${betMoney(amount)} bet")
+                    } else say("Needs a balance of ${betMoney(tierNeed)} to play the ${betMoney(amount)} bet")
                 }
+                if (isSuperHard(amount)) Txt("Super hardcore", 18f, Color(0xFFFF4F6E), FontWeight.Black, center = true, modifier = at(cx - 150f, 748f, 300f))
+                else if (isHardBet(amount)) Txt("Hard", 20f, Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(cx - 150f, 748f, 300f))
+                Txt(betMoney(amount), 24f, Cream, FontWeight.Medium, center = true, modifier = at(cx - 150f, 920f, 300f))
+                if (sel) Txt("Selected", 22f, Gold, FontWeight.Black, center = true, modifier = at(cx - 150f, 950f, 300f))
+                else if (locked) Txt("Needs ${betMoney(tierNeed)}", 20f, Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(cx - 150f, 950f, 300f))
             }
 
-            Txt("D-pad: choose  ·  OK: select  ·  Back: main page", 24f, Cream, FontWeight.Medium, modifier = at(60f, 1018f))
-            PlayButton(playButton) {
-                onPick(emptyList(), chosen)
-            }
+            val msg = notice
+            Txt(msg ?: "D-pad: choose  ·  OK: select  ·  Back: main page", 24f, if (msg != null) Color(0xFFE57373) else Cream, FontWeight.Medium, modifier = at(60f, 1018f))
+            PlayButton(playButton) { onPick(emptyList(), chosen) }
         }
     }
 }
@@ -387,34 +407,27 @@ private val BetPickFill = Color(0xFF3A2A0E)
 /** Width of one bet card (seven fit across the 1920 screen). */
 private const val BET_CARD_W = 252f
 
-/** One bet. Every bet is shown; the ones your balance can't reach are dimmed and say what balance they need. */
+/** One bet as a round photo chip: the place's picture inside a ring in the bet's colour. Dimmed when your balance can't reach it. */
 @Composable
-private fun BetCard(x: Float, amount: Int, need: Int, locked: Boolean, selected: Boolean, hard: Boolean, superHard: Boolean, focusRequester: FocusRequester? = null, onPick: () -> Unit) {
+private fun PhotoChip(
+    cx: Float, cy: Float, r: Float, spot: Spot, ring: Color, selected: Boolean, locked: Boolean,
+    focusRequester: FocusRequester? = null, onPick: () -> Unit,
+) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(22.dp)
-    val spot = SPOTS[amount] ?: Spot("", "", "")
+    val ctx = LocalContext.current
+    val bmp = remember(spot.file) {
+        try { ctx.assets.open("spots/${spot.file}.jpg").use { android.graphics.BitmapFactory.decodeStream(it) }?.asImageBitmap() } catch (_: Exception) { null }
+    }
     Box(
-        at(x, 316f, BET_CARD_W, 440f)
-            .graphicsLayer { alpha = if (locked) 0.45f else 1f }
-            .clip(shape).background(if (selected) BetPickFill else Color(0xFF1A0710))
-            .border(if (focused) 6.dp else if (selected) 5.dp else 3.dp, if (focused) Color.White else Gold, shape)
+        at(cx - r, cy - r, 2 * r, 2 * r)
+            .graphicsLayer { alpha = if (locked) 0.4f else 1f }
+            .clip(CircleShape).background(Color(0xFF0B1B3A))
+            .border(if (focused) 8.dp else if (selected) 7.dp else 5.dp, if (focused) Color.White else ring, CircleShape)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable { SoundFx.click(); onPick() },
     ) {
-        Txt(spot.country, 22f, Gold, FontWeight.Black, center = true, modifier = at(0f, 40f, BET_CARD_W))
-        SpotPhoto(spot.file, at(16f, 72f, BET_CARD_W - 32f, 140f))
-        Txt(spot.place, 18f, Cream, FontWeight.Medium, center = true, modifier = at(0f, 218f, BET_CARD_W))
-        Txt(betMoney(amount), if (amount >= 1000000) 40f else if (amount >= 100000) 46f else 58f, Gold, FontWeight.Black, center = true, modifier = at(0f, 248f, BET_CARD_W))
-        Txt("each player, each round", 18f, Cream, FontWeight.Medium, center = true, modifier = at(0f, 326f, BET_CARD_W))
-        Txt("Winner takes ${betMoney(amount * 3)}", if (amount >= 100000) 19f else 22f, Cream, FontWeight.Bold, center = true, modifier = at(0f, 352f, BET_CARD_W))
-        if (locked) {
-            Txt("LOCKED", 20f, Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(0f, 386f, BET_CARD_W))
-            Txt("needs ${betMoney(need)}", 20f, Color(0xFFE57373), FontWeight.Black, center = true, modifier = at(0f, 412f, BET_CARD_W))
-        } else if (selected) Txt("SELECTED", 22f, Gold, FontWeight.Black, center = true, modifier = at(0f, 386f, BET_CARD_W))
-        if (superHard) Txt("SUPER HARDCORE", 16f, Color(0xFFFF4F6E), FontWeight.Black, modifier = at(14f, 14f, 190f))
-        else if (hard) Txt("HARD", 20f, Color(0xFFE57373), FontWeight.Black, modifier = at(14f, 12f, 120f))
-        if (selected && !locked) CheckBadge(at(BET_CARD_W - 44f, 10f, 34f, 34f))
+        if (bmp != null) androidx.compose.foundation.Image(bmp, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
     }
 }
 
