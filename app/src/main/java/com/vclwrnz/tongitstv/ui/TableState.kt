@@ -545,7 +545,10 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     var pendingMode by mutableStateOf<GameMode?>(null)
         private set
 
-    fun choosePending(m: GameMode) { pendingMode = m }
+    fun choosePending(m: GameMode) {
+        state.reset(); state.dealingNow = false   // no leftovers of the last game behind the bet selection
+        pendingMode = m
+    }
     fun cancelPending() { pendingMode = null }
 
     /** The one balance shown on the main page and used in both modes; a balance too low to ante shows as the refill. */
@@ -561,7 +564,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     val lastCast: List<String> get() = (prefs.getString("last_cast", "") ?: "").split(",").filter { it.isNotBlank() }
 
     /** Bet screen choice: sets up a fresh table for that mode, stake and two opponents, and deals the first round. */
-    fun startMode(m: GameMode, opponents: List<String>, chosenStake: Int = currentStake()) {
+    fun startMode(m: GameMode, opponents: List<String>, chosenStake: Int = currentStake(), deal: Boolean = true) {
         controller.stop()
         pendingMode = null
         state.chips = balance()
@@ -584,8 +587,15 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         for (p in 0..2) state.roundsWon[p] = 0
         state.round = 0
         dealer = 0
-        newRound()
+        if (deal) newRound() else {
+            // The table screen brings the table in first and then calls dealFirstRound().
+            state.reset(); state.dealingNow = false
+            state.pot = state.potCarry + state.potAnte * 3
+        }
     }
+
+    /** Deals the first round of a table opened with startMode(deal = false). */
+    fun dealFirstRound() { if (mode != null && state.round == 0) newRound() }
 
     /**
      * Change table (after a round): two different opponents from the roster sit down at random, with fresh balances
@@ -614,6 +624,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         controller.stop()
         state.challenge?.complete(false)
         state.coverStake = 0
+        pendingMode = null
         mode = null
     }
 

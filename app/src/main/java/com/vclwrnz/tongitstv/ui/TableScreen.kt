@@ -3,12 +3,15 @@ package com.vclwrnz.tongitstv.ui
 import androidx.compose.ui.draw.drawWithContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -49,6 +52,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
@@ -98,6 +102,21 @@ private val LocalSlotPad = compositionLocalOf { Color(0xFF3A0810) }
 @Composable
 private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     val s = vm.state
+    // Bet selection: while a mode is pending this screen IS the bet selection. PLAY starts the table and `reveal` runs 0 -> 1:
+    // the selection cross-fades out, the felt rises and the table's parts fade in one group after another.
+    val betting = vm.pendingMode != null
+    var chosen by remember { mutableStateOf(vm.currentStake()) }
+    val reveal = remember { Animatable(if (vm.pendingMode == null) 1f else 0f) }
+    val t: () -> Float = remember { { reveal.value } }
+    LaunchedEffect(betting) {
+        if (!betting && reveal.value < 1f) {
+            coroutineScope {
+                launch { delay(1100); vm.dealFirstRound() }   // the felt is up and the table half in: deal the first round
+                reveal.animateTo(1f, tween(2000, easing = LinearEasing))
+            }
+        }
+    }
+    val showSelection by remember { derivedStateOf { vm.pendingMode != null || reveal.value < 0.3f } }
     BackHandler(enabled = true) { onQuit() }
     BackHandler(enabled = s.showDumped) { s.showDumped = false }
     BackHandler(enabled = s.viewing) { s.viewing = false }
@@ -111,10 +130,10 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
                 .graphicsLayer { scaleX = scale; scaleY = scale }
         ) {
             // While any overlay is open, nothing underneath can take D-pad focus.
-            val locked = s.result != null || s.challenge != null || s.coverStake > 0 || s.showDumped || s.sapawChoice != null || s.meldChoice != null || s.viewing || s.showDeck || s.countingCards
+            val locked = betting || s.result != null || s.challenge != null || s.coverStake > 0 || s.showDumped || s.sapawChoice != null || s.meldChoice != null || s.viewing || s.showDeck || s.countingCards
             Box(Modifier.fillMaxSize().focusProperties { canFocus = !locked }) {
-                Backdrop(s, vm.mode)
-                Hud(vm, onQuit)
+                Backdrop(s, vm.mode, if (betting) chosen else s.stake, t)
+                Hud(vm, onQuit, betting, t)
                 val slots = s.slots()
                 val plain = isHardBet(s.stake)   // hard and super hardcore tables: plain cards, no colour hints at all
                 val chow = if (plain) emptySet() else s.chowCards()   // hand cards that can take the top discard
@@ -170,6 +189,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
                     }
                 }
 
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = seg(t(), 0.5f, 0.7f) }) {   // your hand, the melds and the dealt cards
                 for (sp in s.sprites.values.toList()) key(sp.card) {
                     val slot = slots[sp.card]
                     if (slot != null) {
@@ -179,7 +199,13 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
                             (sp.zone as? Zone.InMeld)?.let { z -> z.p * 100 + z.i in s.sapawedMelds } == true, plain)
                     }
                 }
+                }
             }
+            if (showSelection) BetSelection(
+                chosen = chosen, balance = vm.balance(), active = betting, t = t,
+                onChoose = { chosen = it },
+                onPlay = { val m = vm.pendingMode; if (m != null) vm.startMode(m, emptyList(), chosen, deal = false) },
+            )
             for (f in s.fx.toList()) key(f.id) { FxView(f, s) }
             Banner(s)
             for (b in s.chipFlights.toList()) key(b.id) { ChipFlight(s, b) }
@@ -192,6 +218,95 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
             ViewBar(vm)
             DeckOverlay(s)
             CountingCardsOverlay(s)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- bet selection
+
+/**
+ * The bet selection, laid over the table screen: one bet at a time on a tall banner, and PLAY. LEFT / RIGHT steps through the
+ * seven bets while the table's band changes to each bet's colour; OK plays (a bet your balance can't reach says what it needs).
+ * It fades out while [t] runs 0 -> .25 after PLAY.
+ */
+@Composable
+private fun BetSelection(
+    chosen: Int, balance: Int, active: Boolean, t: () -> Float,
+    onChoose: (Int) -> Unit, onPlay: () -> Unit,
+) {
+    val density = LocalDensity.current.density
+    val tiers = remember { STAKE_TIERS.map { it.second } }
+    val idx = tiers.indexOf(chosen).coerceAtLeast(0)
+    val spot = SPOTS[chosen] ?: Spot("", "", "")
+    val need = needFor(chosen)
+    val locked = balance < need
+    var notice by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(notice) { if (notice != null) { delay(1800); notice = null } }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(active) {
+        if (active) repeat(10) { try { focus.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) } }
+    }
+    val pop = remember { Animatable(1f) }   // the banner squashes in and springs back when the bet changes
+    LaunchedEffect(chosen) { pop.snapTo(0.96f); pop.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow)) }
+    fun tryPlay() {
+        if (!active) return
+        if (locked) notice = "Needs a balance of ${fmt(need)} to play the ${fmt(chosen)} bet" else onPlay()
+    }
+    fun move(d: Int) {
+        val n = (idx + d).coerceIn(0, tiers.size - 1)
+        if (n != idx) { SoundFx.click(); onChoose(tiers[n]) }
+    }
+    val bright = betPalette(chosen).bright
+    val shape = RoundedCornerShape(44.dp)
+    Box(
+        Modifier.fillMaxSize()
+            .graphicsLayer { val f = seg(t(), 0f, 0.25f); alpha = 1f - f; translationY = -24f * f * density }
+            .then(
+                if (active) Modifier.focusRequester(focus).onKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown) false
+                    else when (e.key) {
+                        Key.DirectionLeft -> { move(-1); true }
+                        Key.DirectionRight -> { move(1); true }
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { tryPlay(); true }
+                        else -> false
+                    }
+                }.focusable() else Modifier
+            ),
+    ) {
+        // The banner: the bet's photo with its country, place, amount and what the winner takes.
+        Box(at(60f, 272f, 1800f, 610f).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
+            Box(Modifier.fillMaxSize().shadow(28.dp, shape, clip = true)) {
+                SpotPhoto(spot.file, Modifier.fillMaxSize(), 44f)
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xE0060C09), 0.4f to Color(0x8C060C09), 0.72f to Color.Transparent)))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.12f), 0.3f to Color.Transparent)))
+                Box(Modifier.fillMaxSize().drawBehind {
+                    drawRoundRect(bright.copy(alpha = 0.7f), cornerRadius = CornerRadius(44.dp.toPx()), style = Stroke(3.dp.toPx()))
+                })
+                Txt(spot.country, 34f, Gold, FontWeight.Black, spacing = 4f, modifier = at(70f, 44f, 900f))
+                Txt(spot.place, 64f, Cream, FontWeight.Black, modifier = at(70f, 90f, 1000f))
+                Txt(fmt(chosen), 190f, Gold, FontWeight.Black, modifier = at(70f, 168f, 1000f))
+                Txt("Winner takes ${fmt(chosen * 3)}", 48f, Cream, FontWeight.Bold, modifier = at(70f, 418f, 1000f))
+                Txt("Each player pays ${fmt(chosen + chosen / 2)}", 34f, Cream, FontWeight.Medium, modifier = at(70f, 486f, 1000f))
+                if (locked) Txt("Locked: needs ${fmt(need)}", 30f, Color(0xFFE57373), FontWeight.Black, modifier = at(70f, 540f, 1000f))
+            }
+            if (idx > 0) Txt("‹", 120f, Cream.copy(alpha = 0.85f), FontWeight.Normal, modifier = at(18f, 235f))
+            if (idx < tiers.size - 1) Txt("›", 120f, Cream.copy(alpha = 0.85f), FontWeight.Normal, modifier = at(1735f, 235f))
+        }
+        // PLAY (touch: tap it; remote: OK).
+        val playShape = RoundedCornerShape(34.dp)
+        Box(
+            at(780f, 898f, 360f, 68f)
+                .shadow(18.dp, playShape, ambientColor = Gold, spotColor = Gold)
+                .clip(playShape)
+                .background(if (locked) SolidColor(Color(0xFF6B5A3A)) else Brush.verticalGradient(listOf(Color(0xFFFFE08A), Gold, Color(0xFFD79D2C))))
+                .focusProperties { canFocus = false }
+                .clickable { SoundFx.click(); tryPlay() },
+            contentAlignment = Alignment.Center,
+        ) { Txt(if (locked) "LOCKED" else "PLAY", 34f, Ink, FontWeight.Black, center = true) }
+        // The hint sits in your bar, where the number-key buttons come in later.
+        val msg = notice
+        Box(at(1000f, 1020f, 830f, 40f), contentAlignment = Alignment.CenterEnd) {
+            Txt(msg ?: "Left / Right: choose  ·  OK: play  ·  Back: main page", 24f, if (msg != null) Color(0xFFE57373) else Cream, FontWeight.Medium)
         }
     }
 }
@@ -379,10 +494,25 @@ internal fun betPalette(stake: Int): BetPalette = when (stake) {
     else -> BetPalette(Color(0xFF2A0508), Color(0xFF6E0B15), Color(0xFFD2171F))   // 100
 }
 
+/** 0..1 progress of [t] between [a] and [b]. */
+private fun seg(t: Float, a: Float, b: Float): Float = ((t - a) / (b - a)).coerceIn(0f, 1f)
+
+private fun ease(x: Float): Float = FastOutSlowInEasing.transform(x)
+
+/**
+ * The table's backdrop. [stake] picks the band's colours (the bet being looked at on the bet selection, the bet being played
+ * afterwards) and [t] is the reveal progress (see TableScreenBody): the band shrinks to its normal size while the felt rises
+ * under it (0 - .5), the opponents fade in (.25 - .45) and the Hitter's Pot and Bet (.375 - .575).
+ */
 @Composable
-private fun Backdrop(s: TableState, mode: GameMode?) {
+private fun Backdrop(s: TableState, mode: GameMode?, stake: Int, t: () -> Float) {
     val edge = Color(0xFF4A1A28)
-    val pal = betPalette(s.stake)   // the middle band changes colour with the bet
+    // The middle band changes colour with the bet, and fades from one bet's colours to the next as you move on the bet selection.
+    val target = betPalette(stake)
+    val dark by animateColorAsState(target.dark, tween(550), label = "bandDark")
+    val mid by animateColorAsState(target.mid, tween(550), label = "bandMid")
+    val bright by animateColorAsState(target.bright, tween(550), label = "bandBright")
+    val density = LocalDensity.current.density
     // On a screen wider than 16:9 the design is letterboxed. These panels continue each band past both sides of the
     // 1920-wide design, so the bars take the same colours: nothing is stretched or cropped, and on 16:9 they sit off-screen.
     // Popups hide them, so the bars go black behind a popup, as before.
@@ -394,38 +524,25 @@ private fun Backdrop(s: TableState, mode: GameMode?) {
         Panel(-side, y, side, h, brush, a = shown)
         Panel(1920f, y, side, h, brush, a = shown)
     }
-    sides(0f, 230f, SolidColor(Color(0xFF14080D)))
-    sides(230f, 360f, Brush.verticalGradient(
-        0f to pal.dark, 0.30f to pal.mid, 0.59f to pal.bright, 0.88f to pal.mid, 1f to pal.dark,
-    ))
-    sides(590f, 385f, Brush.verticalGradient(listOf(Color(0xFF123D28), Color(0xFF0C2A1B))))   // same as the felt
-    sides(975f, 105f, SolidColor(Color(0xFF12060A)))
-    sides(226f, 4f, SolidColor(edge))
-    sides(588f, 4f, SolidColor(edge))
-    sides(0f, 230f, WeaveTexture, 0.6f)
-    sides(230f, 360f, WeaveTexture, 0.8f)
-    sides(590f, 385f, WeaveTexture)
-    // Full-width bands: opponents' bar, a dim lane for melds, the crimson spotlight, a dim lane, the green table, your bar.
-    Panel(0f, 0f, 1920f, 230f, SolidColor(Color(0xFF14080D)))
-    // The whole middle area (meld lanes + deck lane) is one vertical gradient: dark red -> bright red -> dark red.
-    Panel(0f, 230f, 1920f, 360f, Brush.verticalGradient(
-        0f to pal.dark, 0.30f to pal.mid, 0.59f to pal.bright, 0.88f to pal.mid, 1f to pal.dark,
-    ))
-    Panel(0f, 590f, 1920f, 385f, Brush.verticalGradient(listOf(Color(0xFF123D28), Color(0xFF0C2A1B))))
-    Panel(0f, 0f, 1920f, 230f, WeaveTexture, a = 0.6f)
-    Panel(0f, 230f, 1920f, 360f, WeaveTexture, a = 0.8f)
-    Panel(0f, 590f, 1920f, 385f, WeaveTexture)
-    StitchEdge()
-    Panel(0f, 975f, 1920f, 105f, SolidColor(Color(0xFF12060A)))
-    Panel(0f, 226f, 1920f, 4f, SolidColor(edge))
-    Panel(0f, 588f, 1920f, 4f, SolidColor(edge))
-    TableLight(overlay)
-
-    // The casino name, faint, in the middle of the green table (behind your cards).
-    Box(at(0f, 722f, 1920f, 120f).alpha(0.10f), contentAlignment = Alignment.Center) {
-        Txt("LWRNZ CASINO", 96f, Gold, FontWeight.Black, serif = true, spacing = 14f)
+    val feltBrush = Brush.verticalGradient(listOf(Color(0xFF123D28), Color(0xFF0C2A1B)))   // the felt
+    val bandBrush = Brush.verticalGradient(0f to dark, 0.30f to mid, 0.59f to bright, 0.88f to mid, 1f to dark)
+    // On the bet selection the band fills everything between the bars (230 - 975); on PLAY it shrinks to its normal 360.
+    val bandFull = 745f
+    @Composable
+    fun band(x: Float, w: Float) {
+        Box(
+            at(x, 230f, w, bandFull)
+                .graphicsLayer {
+                    scaleY = 1f - (1f - 360f / bandFull) * ease(seg(t(), 0f, 0.5f))
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                }
+                .background(bandBrush)
+        )
     }
-
+    @Composable
+    fun bandLowerWeave(x: Float, w: Float) {   // the weave over the part of the band the felt will cover
+        Box(at(x, 590f, w, 385f).graphicsLayer { alpha = 1f - ease(seg(t(), 0f, 0.5f)) }.background(WeaveTexture))
+    }
     val live = s.result == null
     val g1 by animateFloatAsState(if (live && s.turn == 1) 1f else 0f, label = "g1")
     val g2 by animateFloatAsState(if (live && s.turn == 2) 1f else 0f, label = "g2")
@@ -433,21 +550,58 @@ private fun Backdrop(s: TableState, mode: GameMode?) {
     // Whoever's turn it is gets a steady rectangle (no looping animation, it made the TV lag): blue for opponents, yellow for you.
     val blue = SolidColor(Color(0x553B82F6))
     val yellow = SolidColor(Color(0x44FFD84D))
-    Panel(0f, 0f, 960f, 226f, blue, a = g1)
-    Panel(960f, 0f, 960f, 226f, blue, a = g2)
-    sides(590f, 385f, yellow, gh)
-    Panel(0f, 590f, 1920f, 385f, yellow, a = gh)
-    Box(at(4f, 4f, 952f, 218f).alpha(g1).border(8.dp, Color(0xFF3B82F6)))
-    Box(at(964f, 4f, 952f, 218f).alpha(g2).border(8.dp, Color(0xFF3B82F6)))
-    Box(at(6f, 594f, 1908f, 377f).alpha(gh).border(8.dp, Color(0xFFFFD84D)))
 
-    Avatar(s, 1, 100f, true, g1)
-    Avatar(s, 2, 1710f, false, g2)
-    Bubble(s, 1, 540f, true)
-    Bubble(s, 2, 1145f, false)
-    Shield(s, mode)
+    // Opponents' bar.
+    sides(0f, 230f, SolidColor(Color(0xFF14080D)))
+    Panel(0f, 0f, 1920f, 230f, SolidColor(Color(0xFF14080D)))
+    sides(0f, 230f, WeaveTexture, 0.6f)
+    Panel(0f, 0f, 1920f, 230f, WeaveTexture, a = 0.6f)
+    // The whole middle area (meld lanes + deck lane) is one vertical gradient: dark red -> bright red -> dark red.
+    if (!overlay) { band(-side, side); band(1920f, side) }
+    band(0f, 1920f)
+    sides(230f, 360f, WeaveTexture, 0.8f)
+    Panel(0f, 230f, 1920f, 360f, WeaveTexture, a = 0.8f)
+    if (!overlay) { bandLowerWeave(-side, side); bandLowerWeave(1920f, side) }
+    bandLowerWeave(0f, 1920f)
+    // The green table: it rises from behind your bar when PLAY is pressed.
+    Box(Modifier.fillMaxSize().graphicsLayer { translationY = (1f - ease(seg(t(), 0f, 0.5f))) * 400f * density }) {
+        sides(590f, 385f, feltBrush)
+        Panel(0f, 590f, 1920f, 385f, feltBrush)
+        sides(590f, 385f, WeaveTexture)
+        Panel(0f, 590f, 1920f, 385f, WeaveTexture)
+        StitchEdge()
+        sides(588f, 4f, SolidColor(edge))
+        Panel(0f, 588f, 1920f, 4f, SolidColor(edge))
+        // The casino name, faint, in the middle of the green table (behind your cards).
+        Box(at(0f, 722f, 1920f, 120f).alpha(0.10f), contentAlignment = Alignment.Center) {
+            Txt("LWRNZ CASINO", 96f, Gold, FontWeight.Black, serif = true, spacing = 14f)
+        }
+        sides(590f, 385f, yellow, gh)
+        Panel(0f, 590f, 1920f, 385f, yellow, a = gh)
+        Box(at(6f, 594f, 1908f, 377f).alpha(gh).border(8.dp, Color(0xFFFFD84D)))
+    }
+    sides(975f, 105f, SolidColor(Color(0xFF12060A)))
+    Panel(0f, 975f, 1920f, 105f, SolidColor(Color(0xFF12060A)))
+    sides(226f, 4f, SolidColor(edge))
+    Panel(0f, 226f, 1920f, 4f, SolidColor(edge))
+    TableLight(overlay)
 
-    if (!s.viewing) PotPanel(s)   // in the table view the same panel is drawn above the cards (ViewBar)
+    // The opponents come in after the felt starts to rise.
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = seg(t(), 0.25f, 0.45f) }) {
+        Panel(0f, 0f, 960f, 226f, blue, a = g1)
+        Panel(960f, 0f, 960f, 226f, blue, a = g2)
+        Box(at(4f, 4f, 952f, 218f).alpha(g1).border(8.dp, Color(0xFF3B82F6)))
+        Box(at(964f, 4f, 952f, 218f).alpha(g2).border(8.dp, Color(0xFF3B82F6)))
+        Avatar(s, 1, 100f, true, g1)
+        Avatar(s, 2, 1710f, false, g2)
+        Bubble(s, 1, 540f, true)
+        Bubble(s, 2, 1145f, false)
+    }
+    Shield(s, mode, t)
+
+    if (!s.viewing) {   // in the table view the same panel is drawn above the cards (ViewBar)
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = seg(t(), 0.375f, 0.575f) }) { PotPanel(s) }
+    }
 }
 
 /** Hitter's Pot (two hits) and the Bet (winner takes it every round) are two separate pots. */
@@ -487,7 +641,7 @@ internal fun PotPanel(s: TableState) {
 
 /** The round badge at the top center: a shield with the round number. */
 @Composable
-private fun Shield(s: TableState, mode: GameMode?) {
+private fun Shield(s: TableState, mode: GameMode?, t: () -> Float) {
     Box(at(780f, 40f, 360f, 210f)) {
         Canvas(Modifier.fillMaxSize()) {
             val k = size.width / 360f
@@ -507,7 +661,15 @@ private fun Shield(s: TableState, mode: GameMode?) {
             }
             drawPath(inner, Gold, style = Stroke(3f * k))
         }
-        Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // Bet selection: the shield names the casino; it cross-fades into the round badge once PLAY is pressed.
+        Column(Modifier.fillMaxWidth().graphicsLayer { alpha = 1f - seg(t(), 0.1f, 0.35f) }.padding(top = 66.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Txt("LWRNZ CASINO", 30f, Gold, FontWeight.Black, serif = true, spacing = 3f, center = true)
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.width(170.dp).height(2.dp).background(Gold.copy(alpha = 0.6f)))
+            Spacer(Modifier.height(12.dp))
+            Txt("BET SELECTION", 26f, Cream, FontWeight.Bold, spacing = 3f, center = true)
+        }
+        Column(Modifier.fillMaxWidth().graphicsLayer { alpha = seg(t(), 0.1f, 0.35f) }.padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Txt(mode?.title ?: "", 32f, Gold, FontWeight.Black, serif = true, center = true)   // old Times-style serif
             val spotName = SPOTS[s.stake]?.country ?: "CARDS ROYALE"
             BasicText(
@@ -519,7 +681,7 @@ private fun Shield(s: TableState, mode: GameMode?) {
             )
             Spacer(Modifier.height(2.dp))
             Txt("ROUND", 28f, Cream, FontWeight.Black, center = true)
-            val digits = s.round.toString()
+            val digits = maxOf(s.round, 1).toString()
             BasicText(
                 digits, Modifier.fillMaxWidth(),
                 style = TextStyle(
@@ -627,7 +789,7 @@ private fun Avatar(s: TableState, p: Int, x: Float, left: Boolean, glow: Float) 
 }
 
 @Composable
-private fun Hud(vm: TableViewModel, onQuit: () -> Unit) {
+private fun Hud(vm: TableViewModel, onQuit: () -> Unit, betting: Boolean, t: () -> Float) {
     val s = vm.state
     val myTurn = s.turn == s.human && s.result == null && s.challenge == null && s.revealed
     val draw = myTurn && s.phase == Phase.DRAW
@@ -635,11 +797,14 @@ private fun Hud(vm: TableViewModel, onQuit: () -> Unit) {
     val mine = s.handOf(s.human).map { it.card }
     val value = deadwoodPoints(mine)   // only the cards outside your combos count, whatever the sort
 
-    if (!s.viewing) {
+    // The deck and the dump come in with the middle of the table (the group stays above the dealt cards, as the deck did).
+    if (!s.viewing) Box(Modifier.fillMaxSize().zIndex(100f).graphicsLayer { alpha = seg(t(), 0.375f, 0.575f) }) {
         StockPile(s.stockCount, draw, s.dealingNow) { vm.draw() }
         DiscardPile(s)
     }
 
+    // FIGHT, your Won / Rounds, Hand's Value and SORT come in with your hand.
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = seg(t(), 0.5f, 0.7f) }) {
     // Left: FIGHT only (hold OK also fights). Back quits.
     Frame(100f, 650f, 150f, 150f)
     TvButton("FIGHT", at(115f, 672f, 120f, 68f), draw, fontSp = 30f, focusable = false, bg = Color(0xFF2A1A08), rim = Color(0xFFE0A030)) { vm.fight() }
@@ -677,6 +842,8 @@ private fun Hud(vm: TableViewModel, onQuit: () -> Unit) {
         }
     }
 
+    }
+
     // Bottom bar: you, your chips, and the number-key buttons (keys unchanged).
     Box(at(90f, 982f, 94f, 94f).slab(0.dp, Color(0xFF8A6418), 5.dp).border(4.dp, Gold)) { Portrait(s.cast[s.human], Modifier.fillMaxSize()) }
     // Your chip balance in a pill like the DRAW button, right beside your portrait (only you, not the opponents).
@@ -688,13 +855,16 @@ private fun Hud(vm: TableViewModel, onQuit: () -> Unit) {
     ) {
         ChipIcon(38.dp)
         Spacer(Modifier.width(12.dp))
-        Txt(fmt(s.chips), 42f, Gold, FontWeight.Black)
+        Txt(fmt(if (betting) vm.balance() else s.chips), 42f, Gold, FontWeight.Black)
     }
+    // The number-key buttons come in last.
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = seg(t(), 0.7f, 0.9f) }) {
     KeyButton("2", "DRAW", at(820f, 1010f, 190f, 60f), draw) { vm.draw() }
     KeyButton("3", "TAKE", at(1025f, 1010f, 190f, 60f), draw && s.dumped.isNotEmpty()) { vm.take() }
     KeyButton("4", "MELD", at(1230f, 1010f, 190f, 60f), act) { vm.meld() }
     KeyButton("5", "SAPAW", at(1435f, 1010f, 190f, 60f), act) { vm.sapaw() }
     KeyButton("6", "DISCARD", at(1640f, 1010f, 190f, 60f), act, fontSp = 22f) { vm.discard() }
+    }
 }
 
 /** Pill button with its number key on a gold circle. */
