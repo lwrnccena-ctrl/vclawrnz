@@ -286,7 +286,7 @@ internal fun Modifier.raised(shape: androidx.compose.ui.graphics.Shape): Modifie
 
 // ---------------------------------------------------------------- table
 
-private val Bronze = Color(0xFF8A5A2B)
+internal val Bronze = Color(0xFF8A5A2B)
 private val Panel2 = Color(0xFF150A10)
 internal val Wine = Color(0xFF12071D)
 
@@ -379,8 +379,21 @@ internal fun betPalette(stake: Int): BetPalette = when (stake) {
     else -> BetPalette(Color(0xFF2A0508), Color(0xFF6E0B15), Color(0xFFD2171F))   // 100
 }
 
+/** True while the table fades in over the bet screen: the table then leaves out its green felt (the rising one is the felt). */
+internal val LocalHideFelt = compositionLocalOf { false }
+
+/** The green felt of the table on its own, [p] = 0 below the screen, 1 in its place (as the table screen draws it). */
 @Composable
-private fun Backdrop(s: TableState, mode: GameMode?) {
+internal fun FeltRise(p: Float) {
+    Box(Modifier.offset(y = (490f * (1f - p)).dp)) {
+        Panel(0f, 590f, 1920f, 385f, Brush.verticalGradient(listOf(Color(0xFF123D28), Color(0xFF0C2A1B))))
+        Panel(0f, 590f, 1920f, 385f, WeaveTexture)
+        StitchEdge()
+    }
+}
+
+@Composable
+internal fun Backdrop(s: TableState, mode: GameMode?) {
     val edge = Color(0xFF4A1A28)
     val pal = betPalette(s.stake)   // the middle band changes colour with the bet
     // On a screen wider than 16:9 the design is letterboxed. These panels continue each band past both sides of the
@@ -411,11 +424,12 @@ private fun Backdrop(s: TableState, mode: GameMode?) {
     Panel(0f, 230f, 1920f, 360f, Brush.verticalGradient(
         0f to pal.dark, 0.30f to pal.mid, 0.59f to pal.bright, 0.88f to pal.mid, 1f to pal.dark,
     ))
-    Panel(0f, 590f, 1920f, 385f, Brush.verticalGradient(listOf(Color(0xFF123D28), Color(0xFF0C2A1B))))
+    val felt = !LocalHideFelt.current   // while the bet screen's own green table rises, this one stays out so there is only one
+    if (felt) Panel(0f, 590f, 1920f, 385f, Brush.verticalGradient(listOf(Color(0xFF123D28), Color(0xFF0C2A1B))))
     Panel(0f, 0f, 1920f, 230f, WeaveTexture, a = 0.6f)
     Panel(0f, 230f, 1920f, 360f, WeaveTexture, a = 0.8f)
-    Panel(0f, 590f, 1920f, 385f, WeaveTexture)
-    StitchEdge()
+    if (felt) Panel(0f, 590f, 1920f, 385f, WeaveTexture)
+    if (felt) StitchEdge()
     Panel(0f, 975f, 1920f, 105f, SolidColor(Color(0xFF12060A)))
     Panel(0f, 226f, 1920f, 4f, SolidColor(edge))
     Panel(0f, 588f, 1920f, 4f, SolidColor(edge))

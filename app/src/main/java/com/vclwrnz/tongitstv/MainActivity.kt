@@ -11,9 +11,25 @@ import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import com.vclwrnz.tongitstv.audio.SoundFx
+import com.vclwrnz.tongitstv.game.GameMode
 import com.vclwrnz.tongitstv.audio.Speech
 import com.vclwrnz.tongitstv.ui.BetScreen
+import com.vclwrnz.tongitstv.ui.LocalHideFelt
 import com.vclwrnz.tongitstv.ui.MenuScreen
 import com.vclwrnz.tongitstv.ui.TableScreen
 import com.vclwrnz.tongitstv.ui.TableViewModel
@@ -39,13 +55,29 @@ class MainActivity : ComponentActivity() {
             // Main page, then the bet, then the table. Back on the table or on the bet returns to the main page;
             // Back on the main page leaves the app.
             val pending = vm.pendingMode
-            when {
-                vm.mode != null -> TableScreen(vm, onQuit = { vm.exitToMenu() })
-                pending != null -> BetScreen(
-                    mode = pending, balance = vm.balance(), stake = vm.currentStake(), lastCast = vm.lastCast,
-                    onPick = { opponents, bet -> vm.startMode(pending, opponents, bet) }, onBack = { vm.cancelPending() },
+            // Pressing Play starts the table straight away: the bet screen stays underneath, its green felt rises, and the
+            // table fades in over it at the same time, with the same timing.
+            var bet by remember { mutableStateOf<GameMode?>(null) }
+            var betBalance by remember { mutableStateOf(0) }
+            val fade = remember { Animatable(0f) }
+            SideEffect { if (pending != null) bet = pending }
+            LaunchedEffect(pending) { if (pending == null && vm.mode == null) bet = null }   // Back from the bet screen
+            LaunchedEffect(vm.mode != null) {
+                if (vm.mode != null && bet != null) { fade.snapTo(0f); fade.animateTo(1f, tween(800, easing = FastOutSlowInEasing)); bet = null }
+                else { fade.snapTo(0f); if (vm.pendingMode == null) bet = null }
+            }
+            Box(Modifier.fillMaxSize()) {
+                val under = bet ?: pending
+                if (under != null) BetScreen(
+                    mode = under, balance = if (vm.mode != null) betBalance else vm.balance(), stake = vm.currentStake(), lastCast = vm.lastCast,
+                    onPick = { opponents, picked -> betBalance = vm.balance(); vm.startMode(under, opponents, picked) },
+                    onBack = { vm.cancelPending() },
                 )
-                else -> MenuScreen(balance = vm.balance(), onPick = { vm.choosePending(it) })
+                if (vm.mode != null) Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (under != null) fade.value else 1f }) {
+                    CompositionLocalProvider(LocalHideFelt provides (under != null)) {
+                        TableScreen(vm, onQuit = { vm.exitToMenu() })
+                    }
+                } else if (under == null) MenuScreen(balance = vm.balance(), onPick = { vm.choosePending(it) })
             }
         }
     }
