@@ -5,7 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -357,11 +357,20 @@ fun BetScreen(
         value = withContext(Dispatchers.Default) { SPOTS.mapValues { spotColors(ctx, it.value.file) } }
     }
     val sc = palettes[chosen] ?: NeutralSpot
-    val tint = tween<Color>(900, easing = FastOutSlowInEasing)
-    val cMid = animateColorAsState(sc.mid, tint, label = "mid")      // States are read only while drawing, so a fade
-    val cDark = animateColorAsState(sc.dark, tint, label = "dark")   // redraws the background without recomposing the screen.
-    val cGlow = animateColorAsState(sc.glow, tint, label = "glow")
-    val cSide = animateColorAsState(sc.side, tint, label = "side")
+    // Colour fade by hand (no extra library): blend from the colours on screen when you moved to the new bet's colours.
+    var fromC by remember { mutableStateOf(NeutralSpot) }
+    var toC by remember { mutableStateOf(NeutralSpot) }
+    val fade = remember { Animatable(1f) }
+    LaunchedEffect(sc) {
+        fromC = SpotColors(lerp(fromC.mid, toC.mid, fade.value), lerp(fromC.dark, toC.dark, fade.value), lerp(fromC.glow, toC.glow, fade.value), lerp(fromC.side, toC.side, fade.value))
+        toC = sc
+        fade.snapTo(0f)
+        fade.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
+    }
+    val cMid = remember { derivedStateOf { lerp(fromC.mid, toC.mid, fade.value) } }     // read only while drawing, so a fade
+    val cDark = remember { derivedStateOf { lerp(fromC.dark, toC.dark, fade.value) } }  // redraws the background without recomposing the screen
+    val cGlow = remember { derivedStateOf { lerp(fromC.glow, toC.glow, fade.value) } }
+    val cSide = remember { derivedStateOf { lerp(fromC.side, toC.side, fade.value) } }
     val loop = rememberInfiniteTransition(label = "bet")
     val clock = loop.animateFloat(0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing), RepeatMode.Restart), label = "clock")
     val bob = loop.animateFloat(-9f, 9f, infiniteRepeatable(tween(3200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bob")
