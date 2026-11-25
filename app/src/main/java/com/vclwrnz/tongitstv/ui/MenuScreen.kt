@@ -336,6 +336,7 @@ private fun ModeCard(
 fun BetScreen(
     mode: GameMode, balance: Int, stake: Int, lastCast: List<String>,
     onPick: (opponents: List<String>, stake: Int) -> Unit, onBack: () -> Unit,
+    rise: () -> Float = { 0f },
 ) {
     BackHandler(enabled = true) { onBack() }
     val opponents = remember { mutableStateListOf<String>() }   // nobody is chosen: the opponents are drawn at random
@@ -413,7 +414,7 @@ fun BetScreen(
         val scale = minOf(maxWidth.value / 1920f, maxHeight.value / 1080f)
         Box(
             Modifier.align(Alignment.Center).requiredSize(1920.dp, 1080.dp)
-                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .graphicsLayer { scaleX = scale; scaleY = scale; alpha = 1f - rise() }
         ) {
             // Header: a floating pill.
             Box(

@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
                     mode = under, balance = if (vm.mode != null) betBalance else vm.balance(), stake = vm.currentStake(), lastCast = vm.lastCast,
                     onPick = { opponents, picked -> betBalance = vm.balance(); vm.startMode(under, opponents, picked) },
                     onBack = { vm.cancelPending() },
+                    rise = { fade.value },
                 )
                 if (vm.mode != null) Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (under != null) fade.value else 1f }) {
                     CompositionLocalProvider(LocalHideFelt provides (under != null)) {
