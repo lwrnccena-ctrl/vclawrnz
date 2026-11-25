@@ -129,7 +129,7 @@ class TableState(val human: Int = 0) {
     var deckList by mutableStateOf<List<Card>>(emptyList())
     var sapawChoice by mutableStateOf<List<SapawOption>?>(null)   // set while you pick which meld to sapaw
     var meldChoice by mutableStateOf<List<List<Card>>?>(null)     // set while you pick which combo to lay down
-    val sapawedMelds = mutableStateListOf<Int>()                  // YOUR melds that were sapawed: lit light yellow until the no-fight effect ends
+    val sapawedMelds = mutableStateListOf<Int>()                  // sapawed melds of ANY seat, as seat * 100 + meld index: lit light yellow until that seat's no-fight effect ends
     val chipFlights = mutableStateListOf<ChipBurst>()
     val fx = mutableStateListOf<Fx>()
     private var fxId = 0
@@ -413,7 +413,7 @@ class TongitsTableUi(
     override suspend fun onSapawed(player: Int, target: Int, meldIndex: Int, card: Card) {
         val old = s.melds[target][meldIndex]
         s.melds[target][meldIndex] = Meld.of(old.cards + card)
-        if (target == s.human && player != s.human && meldIndex !in s.sapawedMelds) s.sapawedMelds.add(meldIndex)   // the whole meld lights up
+        if (target != player && target * 100 + meldIndex !in s.sapawedMelds) s.sapawedMelds.add(target * 100 + meldIndex)   // the whole meld lights up (that seat cannot fight)
         put(card, Zone.InMeld(target, meldIndex), true)
         SoundFx.sapaw()
         s.slots()[card]?.let { sl -> s.effect(FxKind.SAPAW, Offset(sl.x + sl.w / 2, sl.y + sl.w * 0.7f), sl.w, sl.w * 1.4f, 450L) }
@@ -458,7 +458,7 @@ class TongitsTableUi(
     }
 
     override suspend fun onTurnChanged(player: Int) {
-        if (s.turn == s.human && player != s.human) s.sapawedMelds.clear()   // your turn is over: the sapaw effect ended, you can fight again
+        s.sapawedMelds.removeAll { it / 100 == s.turn }   // that seat's turn is over: its sapaw effect ended, it can fight again
         s.turn = player
         s.fresh.clear()
         if (s.justDealt) {

@@ -158,7 +158,7 @@ fun TableScreen(vm: TableViewModel = viewModel(), onQuit: () -> Unit = {}) {
                         val click: (() -> Unit)? = if (sp.zone == Zone.InHand(s.human)) ({ vm.toggle(sp.card) }) else null
                         val standsAs = (sp.zone as? Zone.InMeld)?.let { z -> s.melds.getOrNull(z.p)?.getOrNull(z.i)?.stands?.get(sp.card) }
                         SpriteCard(sp, slot, sp.card in s.selected, click, if (click != null) reqOf(sp.card) else null, sp.card in chow, standsAs, if (click != null) handKeys(sp.card) else null,
-                            (sp.zone as? Zone.InMeld)?.let { z -> z.p == s.human && z.i in s.sapawedMelds } == true)
+                            (sp.zone as? Zone.InMeld)?.let { z -> z.p * 100 + z.i in s.sapawedMelds } == true)
                     }
                 }
             }
