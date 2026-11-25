@@ -13,7 +13,7 @@ android {
         minSdk = 24
         targetSdk = 34
         versionCode = 41
-        versionName = "4.0"
+        versionName = "4.1"
     }
 
     // 1. Differentiate Mobile vs. Lightweight Android TV
