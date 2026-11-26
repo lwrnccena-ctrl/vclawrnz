@@ -902,7 +902,7 @@ private fun Hud(vm: TableViewModel, onQuit: () -> Unit, betting: Boolean, t: () 
     val balShape = RoundedCornerShape(30.dp)
     Row(
         at(200f, 1004f, 300f, 70f).slab(30.dp, Color(0xFF160B2A), 6.dp).clip(balShape).frosted(balShape, Color(0xB32B1744)).raised(balShape)
-            .border(2.dp, Gold, balShape).padding(horizontal = 16.dp),
+            .border(2.dp, Gold, balShape).clickable(remember { MutableInteractionSource() }, null) { vm.secretEight() }.padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ChipIcon(38.dp)

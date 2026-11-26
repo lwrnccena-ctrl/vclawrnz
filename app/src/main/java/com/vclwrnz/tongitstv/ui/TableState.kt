@@ -1043,7 +1043,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     private var eightCount = 0
     private var lastEightAt = 0L
 
-    private fun secretEight() {
+    fun secretEight() {
         val now = System.currentTimeMillis()
         eightCount = if (now - lastEightAt > 2000L) 1 else eightCount + 1
         lastEightAt = now
