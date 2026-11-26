@@ -22,6 +22,8 @@ import org.json.JSONObject
  */
 object CloudSave {
     private const val SNAPSHOT = "tongits_progress"
+    /** false: the sign-in prompt appears only the first time the game opens. true: it appears on every launch until the player signs in. */
+    private const val ASK_EVERY_LAUNCH = false
     private val INT_KEYS = listOf("bank", "coins", "coin_tier", "rounds_played")
 
     /** True once a Play Games app ID is set. */
@@ -38,6 +40,17 @@ object CloudSave {
     private var canApply: () -> Boolean = { true }
     private var onApplied: () -> Unit = {}
     private var busy = false
+    private var askedThisRun = false
+
+    /** True once per launch (and, unless ASK_EVERY_LAUNCH, only on the very first launch) for a player who isn't signed in. */
+    private fun shouldAsk(): Boolean {
+        val p = prefs ?: return false
+        if (askedThisRun) return false
+        askedThisRun = true
+        if (!ASK_EVERY_LAUNCH && p.getBoolean("cloud_asked", false)) return false
+        p.edit().putBoolean("cloud_asked", true).apply()
+        return true
+    }
 
     fun attach(a: Activity, canApply: () -> Boolean, onApplied: () -> Unit) {
         activity = a
@@ -57,7 +70,7 @@ object CloudSave {
         try {
             PlayGames.getGamesSignInClient(a).isAuthenticated().addOnCompleteListener { t ->
                 signedIn = t.isSuccessful && t.result.isAuthenticated()
-                if (signedIn) sync()
+                if (signedIn) sync() else if (shouldAsk()) signIn()   // new players are asked to sign in once
             }
         } catch (_: Exception) { signedIn = false }
     }
