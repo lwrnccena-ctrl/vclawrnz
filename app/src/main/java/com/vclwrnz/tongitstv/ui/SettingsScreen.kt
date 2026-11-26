@@ -73,19 +73,19 @@ internal fun SettingsScreen(open: Boolean) {
                 SettingRow(
                     "Mandatory sapaw", "A card that fits a meld on the table can't be discarded", GameSettings.mandatorySapaw,
                     at(60f, 220f, 1180f, 94f), null,
-                ) { GameSettings.setMandatorySapaw(!GameSettings.mandatorySapaw) }
+                ) { GameSettings.updateMandatorySapaw(!GameSettings.mandatorySapaw) }
                 SettingRow(
                     "Value of ace", "Each ace you keep is paid by every opponent (a tenth of the stake)", GameSettings.aceBonus,
                     at(60f, 328f, 1180f, 94f), null,
-                ) { GameSettings.setAceBonus(!GameSettings.aceBonus) }
+                ) { GameSettings.updateAceBonus(!GameSettings.aceBonus) }
                 SettingRow(
                     "Value of king", "Each king you keep is paid by every opponent (a twentieth of the stake)", GameSettings.kingBonus,
                     at(60f, 436f, 1180f, 94f), null,
-                ) { GameSettings.setKingBonus(!GameSettings.kingBonus) }
+                ) { GameSettings.updateKingBonus(!GameSettings.kingBonus) }
                 SettingRow(
                     "Value of 4 of a kind", "Four of a kind kept in hand is paid by every opponent (the stake)", GameSettings.quadBonus,
                     at(60f, 544f, 1180f, 94f), null,
-                ) { GameSettings.setQuadBonus(!GameSettings.quadBonus) }
+                ) { GameSettings.updateQuadBonus(!GameSettings.quadBonus) }
             }
         }
         Box(at(1000f, 1020f, 830f, 40f), contentAlignment = Alignment.CenterEnd) {
