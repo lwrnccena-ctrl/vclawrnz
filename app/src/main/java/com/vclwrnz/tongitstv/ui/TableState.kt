@@ -54,6 +54,12 @@ fun isHardBet(stake: Int): Boolean = stake >= HARD_FROM
 fun isSuperHard(stake: Int): Boolean = stake >= SUPER_HARD_FROM
 fun isVeryHard(stake: Int): Boolean = stake in VERY_HARD_FROM until SUPER_HARD_FROM
 fun hardRoster(): List<Persona> = ROSTER.filter { it.name in HARD_NAMES }
+/** Super hardcore tables: the VIPs only. Hard tables: the casino regulars. Everything else: the whole roster. */
+fun tableRoster(stake: Int): List<Persona> = when {
+    isSuperHard(stake) && VIPS.size >= 3 -> VIPS
+    isHardBet(stake) -> hardRoster()
+    else -> ROSTER
+}
 
 /**
  * The bet follows your balance automatically: every player puts the stake into the bet and into the Hitter's Pot each
@@ -657,8 +663,8 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         controller = GameController(engine, TongitsTableUi(state, ::settle, ::willPayout), viewModelScope, humanIndex = 0, styleOf = { seat -> styleFor(state.cast[seat].name) })
         state.deckSize = if (m.jokers) 54 else 52
         // The two opponents picked on the bet screen sit down.
-        val picked = opponents.mapNotNull { n -> ROSTER.firstOrNull { it.name == n } }.distinct().take(2)
-            .takeIf { it.size == 2 } ?: (if (isHardBet(state.stake)) hardRoster() else ROSTER).shuffled().take(2)
+        val picked = opponents.mapNotNull { n -> (ROSTER + VIPS).firstOrNull { it.name == n } }.distinct().take(2)
+            .takeIf { it.size == 2 } ?: (tableRoster(state.stake)).shuffled().take(2)
         state.cast = listOf(YOU) + picked
         prefs.edit().putString("last_cast", picked.joinToString(",") { it.name }).apply()
         state.sessionStart = listOf(state.chips, oppStartFor(state.stake), oppStartFor(state.stake))
@@ -685,7 +691,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     fun changeTable() {
         val sitting = state.names.drop(1)
         val last = (prefs.getString("last_cast", "") ?: "").split(",")
-        val base = if (isHardBet(state.stake)) hardRoster() else ROSTER
+        val base = tableRoster(state.stake)
         val pool = base.filter { it.name !in sitting && it.name !in last }.ifEmpty { base.filter { it.name !in sitting } }
         val picked = pool.shuffled().take(2)
         state.cast = listOf(YOU) + picked
@@ -835,7 +841,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         val notes = mutableListOf<String>()
         for (p in 1..2) {
             if (state.oppChips[p] >= state.stake + state.potAnte) continue
-            val pool = if (isHardBet(state.stake)) hardRoster() else ROSTER
+            val pool = tableRoster(state.stake)
             val next = pool.filter { r -> cast.none { it.name == r.name } }.randomOrNull() ?: continue   // nobody free: old refill applies
             notes += "${cast[p].name} is out of chips, ${next.name} sits down"
             cast[p] = next
@@ -1033,8 +1039,29 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         if (c == null) flash("Select one card to discard") else act(Action.Discard(c))
     }
 
+    // ---- secret trick: press 8 ten times in a row (each press within 2 seconds of the last) = +100,000,000 chips
+    private var eightCount = 0
+    private var lastEightAt = 0L
+
+    private fun secretEight() {
+        val now = System.currentTimeMillis()
+        eightCount = if (now - lastEightAt > 2000L) 1 else eightCount + 1
+        lastEightAt = now
+        if (eightCount < 10) return
+        eightCount = 0
+        val base = if (mode != null) state.chips else balance()
+        val next = (base.toLong() + 100_000_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        if (mode != null) state.chips = next
+        prefs.edit().putInt("bank", next).putInt("coin_tier", maxOf(prefs.getInt("coin_tier", 0), tierOf(next))).apply()
+        bankTick++
+        CloudSave.sync()
+        if (mode != null) flash("+100,000,000 chips") else toast("+100,000,000 chips")
+    }
+
     /** Remote number keys: 0 = open/close dumped cards, 1 = cycle sort, 2 draw, 3 take, 4 meld, 5 sapaw, 6 discard. Returns true if handled. */
     fun hotkey(keyCode: Int): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_8 || keyCode == KeyEvent.KEYCODE_NUMPAD_8) { secretEight(); return true }
+        eightCount = 0   // any other number key breaks the streak
         if (mode == null) return false   // main page: number keys do nothing
         if (keyCode == KeyEvent.KEYCODE_7 || keyCode == KeyEvent.KEYCODE_NUMPAD_7) {   // 7 = voices on/off
             Speech.enabled = !Speech.enabled

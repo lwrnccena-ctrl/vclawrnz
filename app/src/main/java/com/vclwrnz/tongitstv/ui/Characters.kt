@@ -48,6 +48,26 @@ val ROSTER = listOf(
     Persona("Lea", 0xFF2A5E5E, 0xFFE0AC69, 0xFF3A1F10, 0xFF1AA6A6, 2, glasses = true, family = false),                   // nurse
 )
 
+/** The VIPs: they sit ONLY at the super hardcore (1,000,000 bet) table. Optional photo: assets/avatars/<name lowercase>.jpg (192x192). */
+val VIP_NAMES = listOf("Dominic", "Cassius", "Maximus", "Celeste", "Seraphina", "Isadora")
+val VIPS = listOf(
+    Persona("Dominic", 0xFF1A2A1A, 0xFFFFDBAC, 0xFF111111, 0xFF14532D, 3, beard = false, glasses = false, family = false),
+    Persona("Cassius", 0xFF10222B, 0xFFFFDBAC, 0xFF2B1B10, 0xFF1E293B, 0, beard = false, glasses = true, family = false),
+    Persona("Maximus", 0xFF2A1A0A, 0xFF8D5524, 0xFF111111, 0xFFB8860B, 4, beard = true, glasses = false, family = false),
+    Persona("Celeste", 0xFF1E2B4B, 0xFFFFDBAC, 0xFF9AA5B1, 0xFF60A5FA, 2, beard = false, glasses = false, family = false),
+    Persona("Seraphina", 0xFF3A1F4B, 0xFFFFDBAC, 0xFF2B1B10, 0xFF7C3AED, 1, beard = false, glasses = false, family = false),
+    Persona("Isadora", 0xFF1F3B3B, 0xFFF1C27D, 0xFF7A3E1D, 0xFF0D9488, 1, beard = false, glasses = false, family = false),
+)
+
+/** VIP table talk (Taglish, calm and expensive). */
+private val vipFlavor: Map<Say, List<String>> = mapOf(
+    Say.WIN to listOf("Walang kupas, ala eh. 💎", "Klase ang panalo. 🥂", "Ganyan ang VIP. 😎"),
+    Say.LOSE to listOf("Barya lang 'yan. 💰", "Nagpapalamig lang ako. 😎", "Sa susunod, doble. 🥂"),
+    Say.QUIP to listOf("Taasan pa natin ang taya? 🥂", "Kalmado lang. Kalkulado ko na. 🧠", "Bilang ko lahat ng baraha. 🧐"),
+    Say.FIGHT to listOf("Labanan ng matatalino. 🧠", "Tara, ipakita mo ang kamay mo. 😎"),
+    Say.SAPAWED to listOf("Matalino ka rin pala. 🧐", "Hmm, interesante. 🧐"),
+)
+
 /** What an opponent says out loud (shown in a speech bubble next to them). */
 enum class Say { TAKE, TAKE_YOURS, MELD, SAPAW, SAPAWED, FIGHT, WIN, LOSE, QUIP }
 
@@ -141,7 +161,7 @@ private val bogsieTakeYours = listOf("Kaulaga mo, apo! 🥰", "Kaulaga mo, apo, 
 fun Persona.line(k: Say): String =
     if (k == Say.TAKE_YOURS) (if (name == "Bogsie") bogsieTakeYours else takeYoursLines).random()
     else if (name == "Bogsie") (bogsieLines[k] ?: emptyList()).random()
-    else (((if (family) baseLines else rivalLines)[k] ?: emptyList()) + (flavor[name]?.get(k) ?: emptyList())).random()
+    else (((if (family) baseLines else rivalLines)[k] ?: emptyList()) + ((flavor[name]?.get(k) ?: (if (name in VIP_NAMES) vipFlavor[k] else null)) ?: emptyList())).random()
 
 /** Anime profile pictures in assets/avatars/<name>.jpg (192x192). Each is decoded once and kept, so drawing is cheap on a TV. */
 private val avatarCache = HashMap<String, ImageBitmap?>()

@@ -40,6 +40,13 @@ object AiStyles {
         "Vic" to AiStyle("Calculator", fightAt = 7, challengeAt = 10, takeChance = 0.7f, sapawChance = 0.7f, synergyWeight = 5, caution = 5),
         "Tonyo" to AiStyle("Builder", fightAt = 6, challengeAt = 12, synergyWeight = 6),
         "Lea" to AiStyle("Defender", fightAt = 5, challengeAt = 13, takeChance = 0.6f, sapawChance = 0.6f, caution = 5),
+        // VIPs (super hardcore table only)
+        "Dominic" to AiStyle("VIP", fightAt = 8, challengeAt = 14, takeChance = 1f, synergyWeight = 6, caution = 6, pointWeight = 2, burnFirst = true),
+        "Cassius" to AiStyle("VIP", fightAt = 7, challengeAt = 12, takeChance = 1f, synergyWeight = 7, caution = 7, pointWeight = 2, burnFirst = true),
+        "Maximus" to AiStyle("VIP", fightAt = 8, challengeAt = 15, takeChance = 1f, synergyWeight = 6, caution = 5, pointWeight = 2, burnFirst = true),
+        "Celeste" to AiStyle("VIP", fightAt = 7, challengeAt = 13, takeChance = 1f, synergyWeight = 7, caution = 6, pointWeight = 2, burnFirst = true),
+        "Seraphina" to AiStyle("VIP", fightAt = 7, challengeAt = 13, takeChance = 1f, synergyWeight = 7, caution = 6, pointWeight = 2, burnFirst = true),
+        "Isadora" to AiStyle("VIP", fightAt = 8, challengeAt = 14, takeChance = 1f, synergyWeight = 7, caution = 6, pointWeight = 2, burnFirst = true),
     )
 
     fun of(name: String): AiStyle = byName[name] ?: BALANCED
