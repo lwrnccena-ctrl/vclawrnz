@@ -106,7 +106,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     // Bet selection: while a mode is pending this screen IS the bet selection. PLAY starts the table and `reveal` runs 0 -> 1:
     // the selection cross-fades out, the felt rises and the table's parts fade in one group after another.
     val betting = vm.pendingMode != null
-    var chosen by remember { mutableStateOf(vm.currentStake()) }
+    var chosen by remember { mutableStateOf(100) }   // opens on Las Vegas
     val reveal = remember { Animatable(if (vm.pendingMode == null) 1f else 0f) }
     val t: () -> Float = remember { { reveal.value } }
     LaunchedEffect(betting) {
