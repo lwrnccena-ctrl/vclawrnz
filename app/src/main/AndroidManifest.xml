@@ -15,6 +15,7 @@
         android:banner="@drawable/banner"
         android:label="@string/app_name"
         android:theme="@style/Theme.Tongits">
+        <meta-data android:name="com.google.android.gms.games.APP_ID" android:value="@string/game_services_project_id" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

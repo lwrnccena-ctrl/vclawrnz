@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.vclwrnz.tongitstv.audio.SoundFx
 import com.vclwrnz.tongitstv.audio.Speech
+import com.vclwrnz.tongitstv.game.CloudSave
 import com.vclwrnz.tongitstv.game.GameSettings
 import kotlinx.coroutines.delay
 
@@ -57,10 +58,10 @@ internal fun SettingsScreen(open: Boolean) {
             .background(Color(0xB0080206))
             .pointerInput(Unit) { detectTapGestures { } }   // taps don't reach the main page behind
     ) {
-        Box(at(310f, 280f, 1300f, 670f)) {
-            Box(at(0f, 16f, 1300f, 670f).clip(shape).background(PanelEdge))
-            Box(Modifier.size(1300.dp, 670.dp).clip(shape).background(PanelBg).border(4.dp, Gold, shape)) {
-                Box(at(14f, 14f, 1272f, 642f).border(2.dp, Gold.copy(alpha = 0.3f), RoundedCornerShape(16.dp)))
+        Box(at(310f, 190f, 1300f, 780f)) {
+            Box(at(0f, 16f, 1300f, 780f).clip(shape).background(PanelEdge))
+            Box(Modifier.size(1300.dp, 780.dp).clip(shape).background(PanelBg).border(4.dp, Gold, shape)) {
+                Box(at(14f, 14f, 1272f, 752f).border(2.dp, Gold.copy(alpha = 0.3f), RoundedCornerShape(16.dp)))
                 Txt("SETTINGS", 54f, Gold, FontWeight.Black, spacing = 8f, center = true, modifier = at(0f, 24f, 1300f))
                 SettingRow(
                     "Speech", "Opponents speak their lines out loud", speechOn, at(60f, 112f, 1180f, 94f), first,
@@ -86,6 +87,15 @@ internal fun SettingsScreen(open: Boolean) {
                     "Value of 4 of a kind", "Four of a kind kept in hand is paid by every opponent (the stake)", GameSettings.quadBonus,
                     at(60f, 544f, 1180f, 94f), null,
                 ) { GameSettings.updateQuadBonus(!GameSettings.quadBonus) }
+                SettingRow(
+                    "Google account",
+                    CloudSave.message ?: when {
+                        !CloudSave.available -> "Not set up yet: add your Play Games app ID (see the README)"
+                        CloudSave.signedIn -> "Your progress saves to your Google account and loads when you sign in"
+                        else -> "Sign in to save your progress and load it on any device"
+                    },
+                    CloudSave.signedIn, at(60f, 652f, 1180f, 94f), null, pillText = if (CloudSave.signedIn) "LINKED" else "SIGN IN",
+                ) { CloudSave.signIn() }
             }
         }
         Box(at(1000f, 1020f, 830f, 40f), contentAlignment = Alignment.CenterEnd) {
@@ -96,7 +106,7 @@ internal fun SettingsScreen(open: Boolean) {
 
 @Composable
 private fun SettingRow(
-    title: String, note: String, on: Boolean, modifier: Modifier, requester: FocusRequester?, onToggle: () -> Unit,
+    title: String, note: String, on: Boolean, modifier: Modifier, requester: FocusRequester?, pillText: String? = null, onToggle: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(18.dp)
@@ -114,7 +124,7 @@ private fun SettingRow(
             at(980f, 17f, 170f, 60f).clip(pill).background(if (on) Gold else PanelBg).border(3.dp, Gold, pill),
             contentAlignment = Alignment.Center,
         ) {
-            Txt(if (on) "ON" else "OFF", 32f, if (on) Ink else Gold, FontWeight.Black, center = true)
+            Txt(pillText ?: (if (on) "ON" else "OFF"), 32f, if (on) Ink else Gold, FontWeight.Black, center = true)
         }
     }
 }

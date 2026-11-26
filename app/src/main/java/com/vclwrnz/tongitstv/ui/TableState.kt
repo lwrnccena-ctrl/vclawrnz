@@ -582,6 +582,14 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         if (owed > 0) { addCoins(owed); toast("+$owed COIN  ·  For the bets you reached") }
     }
 
+    /** After a Google save was loaded: re-read what the screen shows from the saved values. */
+    fun reloadFromPrefs() {
+        coins = prefs.getInt("coins", 0)
+        state.roundsPlayed = prefs.getInt("rounds_played", 0)
+        bankTick++
+        toast("Progress loaded from your Google account")
+    }
+
     /** SWAP on the main page: 1 coin becomes COIN_CHIPS chips on your balance. Returns true if it swapped. */
     fun swapCoin(): Boolean {
         if (mode != null || pendingMode != null) return false
@@ -593,6 +601,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putInt("coins", coins).putInt("bank", next)
             .putInt("coin_tier", maxOf(prefs.getInt("coin_tier", 0), tierOf(next))).apply()
         bankTick++
+        CloudSave.sync()
         toast("Swapped 1 coin for ${String.format(java.util.Locale.US, "%,d", COIN_CHIPS)} chips")
         return true
     }
@@ -814,6 +823,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
             ).joinToString(" · ")
             toast("+${tierCoins + deckCoin} COIN  ·  $why")
         }
+        CloudSave.sync()   // saves your progress to your Google account when you are signed in
     }
 
     /**

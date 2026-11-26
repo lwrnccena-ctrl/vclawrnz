@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Tongits TV</string>
+    <!-- Your Play Games Services application ID (numbers only, from Play Console). 0 keeps Google sign-in switched off. -->
+    <string name="game_services_project_id" translatable="false">0</string>
 </resources>

@@ -65,3 +65,9 @@ Every character plays differently (AiStyles in TongitsAi.kt; the style is not sh
 - How you get coins: 1 coin as a welcome gift on a brand new player's first launch; 1 coin the first time your balance climbs into each higher bet (200, 1,000, 5,000 and so on, each bet pays once, ever); and a rare chance (about 1 round in 80) that a coin turns up in the deck at the end of a round. Swapping coins into chips does not pay tier coins, those are earned by playing your way up.
 - Tune it at the top of TableState.kt: COIN_CHIPS, COIN_DECK_CHANCE, COIN_WELCOME, COIN_PER_TIER.
 - The coin is drawn in code (CoinIcon in TableScreen.kt): a premium gold coin with a reeded rim, a ring of beads, a small star and the letters MVC engraved on its face.
+
+## Google account save (Play Games saved game)
+- Settings has a GOOGLE ACCOUNT row (SIGN IN / LINKED). Signed in, your chips, coins and rounds are saved to your Google account after every round (and after a swap) and loaded when you sign in on this or another device. The copy with more rounds played wins.
+- It is switched off until you put a real app ID in `app/src/main/res/values/strings.xml` (`game_services_project_id`, numbers only). Until then the game runs as before and the row says it isn't set up.
+- One-time setup in Google Play Console: 1) Play Games Services -> Setup and management -> Configuration: create the game and copy its Application ID. 2) Turn on Saved Games there. 3) Add an Android credential with package `com.vclwrnz.tongitstv` and the SHA-1 of the key that signs your APK (your release keystore: `keytool -list -v -keystore release.jks`; an APK signed with the throwaway debug key will not sign in). 4) While the game is unpublished, add your Google account under Testers.
+- Play Games sign-in is made for phones and tablets; on Android TV it may not be available, so test it on the mobile build.
