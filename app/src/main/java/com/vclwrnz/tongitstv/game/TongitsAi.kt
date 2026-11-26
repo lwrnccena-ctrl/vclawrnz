@@ -56,6 +56,21 @@ object AiStyles {
 }
 
 /**
+ * The 500,000 bet table (China, Great Wall): sharper than a hard table, one step below super hardcore. It fights a little earlier,
+ * accepts fights more readily, sapaws your melds first, keeps the safest dumps, lays down only ONE meld early in the round
+ * and sometimes keeps a meld in hand instead of dropping it, aiming for a surprise Tongits.
+ */
+fun AiStyles.veryHard(name: String): AiStyle {
+    val s = hard(name)
+    return AiStyle(
+        "Very Hard", s.fightAt + 1, s.challengeAt + 2,
+        bluff = 0f, takeChance = 1f, meldChance = 0.75f, sapawChance = 1f,
+        burnFirst = true, pointWeight = maxOf(s.pointWeight, 2),
+        synergyWeight = maxOf(s.synergyWeight, 6), caution = maxOf(s.caution, 5), noise = 0, oneMeldEarly = true,
+    )
+}
+
+/**
  * The 1,000,000 bet table: the same character, played as sharply as the AI can. Compared to a hard table it fights a little earlier,
  * accepts fights more readily (it counts your cards), stops you from fighting by sapawing your melds first, wants heavy cards gone
  * and keeps the safest dumps.

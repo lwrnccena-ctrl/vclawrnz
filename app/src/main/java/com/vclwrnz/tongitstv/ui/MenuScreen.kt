@@ -338,6 +338,7 @@ internal val SPOTS = mapOf(
     5000 to Spot("PARIS", "Eiffel Tower", "paris"),
     10000 to Spot("DUBAI", "Burj Khalifa", "dubai"),
     100000 to Spot("ITALY", "Colosseum", "italy"),
+    500000 to Spot("CHINA", "Great Wall of China", "china"),
     1000000 to Spot("PHILIPPINES", "Monte Maria", "philippines"),
 )
 

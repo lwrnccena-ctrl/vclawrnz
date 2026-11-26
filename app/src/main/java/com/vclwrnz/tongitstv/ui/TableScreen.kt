@@ -494,13 +494,14 @@ private fun TableLight(overlay: Boolean) {
 /** The three shades of the table's middle band (dark edges, bright centre). */
 internal class BetPalette(val dark: Color, val mid: Color, val bright: Color)
 
-/** One colour per bet: 100 red, 200 blue, 1,000 purple, 5,000 orange, 10,000 teal, 100,000 pink, 1,000,000 gold. */
+/** One colour per bet: 100 red, 200 blue, 1,000 purple, 5,000 orange, 10,000 teal, 100,000 pink, 500,000 jade green, 1,000,000 gold. */
 internal fun betPalette(stake: Int): BetPalette = when (stake) {
     200 -> BetPalette(Color(0xFF04122E), Color(0xFF0B2E78), Color(0xFF1F6FE0))
     1000 -> BetPalette(Color(0xFF1A0630), Color(0xFF4A0F80), Color(0xFF8E2FD6))
     5000 -> BetPalette(Color(0xFF2E1404), Color(0xFF80380B), Color(0xFFE8741A))
     10000 -> BetPalette(Color(0xFF03242A), Color(0xFF0A6070), Color(0xFF14B8C4))
     100000 -> BetPalette(Color(0xFF2E0620), Color(0xFF800F55), Color(0xFFE0207F))
+    500000 -> BetPalette(Color(0xFF04200E), Color(0xFF0E5A2C), Color(0xFF22B455))   // China: jade green
     1000000 -> BetPalette(Color(0xFF2A2004), Color(0xFF7A5E0B), Color(0xFFE6B422))
     else -> BetPalette(Color(0xFF2A0508), Color(0xFF6E0B15), Color(0xFFD2171F))   // 100
 }
@@ -684,7 +685,7 @@ private fun Shield(s: TableState, mode: GameMode?, t: () -> Float) {
             Txt(mode?.title ?: "", 32f, Gold, FontWeight.Black, serif = true, center = true)   // old Times-style serif
             val spotName = SPOTS[s.stake]?.country ?: "CARDS ROYALE"
             BasicText(
-                if (isSuperHard(s.stake)) "$spotName · SUPER HARDCORE" else spotName, Modifier.fillMaxWidth(),
+                if (isSuperHard(s.stake)) "$spotName · SUPER HARDCORE" else if (isVeryHard(s.stake)) "$spotName · VERY HARD" else spotName, Modifier.fillMaxWidth(),
                 style = TextStyle(
                     color = Color(0xFFFFE98A), fontFamily = rememberAbrilFont(), fontWeight = FontWeight.Normal,
                     fontSize = 20.sp, textAlign = TextAlign.Center,
@@ -1237,6 +1238,10 @@ private fun DrawScope.drawCountryEmblem(stake: Int) {
         }
         100000 -> for ((i, c) in listOf(Color(0xFF1B7F3B), cream, Color(0xFFD32F2F)).withIndex()) {   // Italy: vertical stripes
             drawRect(c, Offset(cx - u * .15f + i * u * .1f, cy - u * .22f), Size(u * .1f, u * .44f))
+        }
+        500000 -> {                                                                     // China: a big star and four small ones
+            drawEmblemStar(cx - u * .12f, cy - u * .12f, u * .13f, gold)
+            for ((dx, dy) in listOf(.08f to -.2f, .16f to -.1f, .16f to .02f, .08f to .12f)) drawEmblemStar(cx + u * dx, cy + u * dy, u * .045f, gold)
         }
         else -> {                                                                       // Philippines: a sun with eight rays and three stars
             drawCircle(gold, u * .11f, Offset(cx, cy - u * .1f))
