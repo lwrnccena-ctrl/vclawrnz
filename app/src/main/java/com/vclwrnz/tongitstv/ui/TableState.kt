@@ -630,6 +630,11 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
             prefs.edit().putInt("bank", state.chips).apply()
         }
         state.anteHeld = false
+        // Leaving the game room: the Hitter's Pot and the hit streak start over next time.
+        if (mode != null) {
+            state.potCarry = 0; state.hitter = -1; state.hits = 0
+            prefs.edit().putInt(key("pot_carry"), 0).putInt(key("hitter"), -1).putInt(key("hits"), 0).apply()
+        }
         state.challenge?.complete(false)
         state.coverStake = 0
         pendingMode = null
