@@ -106,11 +106,24 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     // Bet selection: while a mode is pending this screen IS the bet selection. PLAY starts the table and `reveal` runs 0 -> 1:
     // the selection cross-fades out, the felt rises and the table's parts fade in one group after another.
     val betting = vm.pendingMode != null
+    // The main page (pick a mode) is drawn by this same screen: the bars, band, shield and your portrait stay put while its tiles
+    // slide out to the left and the bet selection slides in from the right (`slide` runs 0 -> 1).
+    val atMenu = vm.mode == null && vm.pendingMode == null
     var chosen by remember { mutableStateOf(100) }   // opens on Las Vegas
-    val reveal = remember { Animatable(if (vm.pendingMode == null) 1f else 0f) }
+    var lastPick by remember { mutableStateOf(GameMode.CLASSIC) }
+    val reveal = remember { Animatable(if (vm.mode != null && vm.pendingMode == null) 1f else 0f) }
     val t: () -> Float = remember { { reveal.value } }
-    LaunchedEffect(betting) {
-        if (!betting && reveal.value < 1f) {
+    val slide = remember { Animatable(if (atMenu) 0f else 1f) }
+    val slideV: () -> Float = remember { { slide.value } }
+    LaunchedEffect(atMenu) {
+        if (atMenu) {
+            if (reveal.value > 0f) { reveal.snapTo(0f); slide.snapTo(0f) }   // back from the table: straight to the main page
+            else slide.animateTo(0f, tween(480, easing = FastOutSlowInEasing))   // back from the bet selection: slide back
+        } else slide.animateTo(1f, tween(480, easing = FastOutSlowInEasing))
+    }
+    val showMenu by remember { derivedStateOf { slide.value < 1f } }   // the main page only exists (and animates) while it can be seen
+    LaunchedEffect(betting, atMenu) {
+        if (!betting && !atMenu && reveal.value < 1f) {
             coroutineScope {
                 launch { delay(1100); vm.dealFirstRound() }   // the felt is up and the table half in: deal the first round
                 reveal.animateTo(1f, tween(2000, easing = LinearEasing))
@@ -131,11 +144,11 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
                 .graphicsLayer { scaleX = scale; scaleY = scale }
         ) {
             // While any overlay is open, nothing underneath can take D-pad focus.
-            val locked = betting || s.result != null || s.challenge != null || s.coverStake > 0 || s.showDumped || s.sapawChoice != null || s.meldChoice != null || s.viewing || s.showDeck || s.countingCards
+            val locked = betting || atMenu || s.result != null || s.challenge != null || s.coverStake > 0 || s.showDumped || s.sapawChoice != null || s.meldChoice != null || s.viewing || s.showDeck || s.countingCards
             Box(Modifier.fillMaxSize().focusProperties { canFocus = !locked }) {
-                Backdrop(s, vm.mode, if (betting) chosen else s.stake, t)
+                Backdrop(s, vm.mode, if (atMenu) 100 else if (betting) chosen else s.stake, t, slideV)
                 if (!s.viewing) SlotPadLayer(t)   // under the cards, so the dumped card shows on top of its pad
-                Hud(vm, onQuit, betting, t)
+                Hud(vm, onQuit, betting || atMenu, t)
                 val slots = s.slots()
                 val plain = isHardBet(s.stake)   // hard and super hardcore tables: plain cards, no colour hints at all
                 val chow = if (plain) emptySet() else s.chowCards()   // hand cards that can take the top discard
@@ -203,8 +216,12 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
                 }
                 }
             }
+            if (showMenu) ModePicker(
+                active = atMenu, slide = slideV, focusMode = lastPick,
+                onPick = { lastPick = it; vm.choosePending(it) },
+            )
             if (showSelection) BetSelection(
-                chosen = chosen, balance = vm.balance(), active = betting, t = t,
+                chosen = chosen, balance = vm.balance(), active = betting, t = t, slide = slideV,
                 onChoose = { chosen = it },
                 onPlay = { val m = vm.pendingMode; if (m != null) vm.startMode(m, emptyList(), chosen, deal = false) },
             )
@@ -233,7 +250,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
  */
 @Composable
 private fun BetSelection(
-    chosen: Int, balance: Int, active: Boolean, t: () -> Float,
+    chosen: Int, balance: Int, active: Boolean, t: () -> Float, slide: () -> Float,
     onChoose: (Int) -> Unit, onPlay: () -> Unit,
 ) {
     val density = LocalDensity.current.density
@@ -262,7 +279,10 @@ private fun BetSelection(
     val shape = RoundedCornerShape(44.dp)
     Box(
         Modifier.fillMaxSize()
-            .graphicsLayer { val f = seg(t(), 0f, 0.25f); alpha = 1f - f; translationY = -24f * f * density }
+            .graphicsLayer {
+                val f = seg(t(), 0f, 0.25f); alpha = 1f - f; translationY = -24f * f * density
+                translationX = (1f - slide()) * SLIDE_DIST * density   // slides in from the right when a mode is picked
+            }
             .pointerInput(active, idx) {
                 if (!active) return@pointerInput
                 var drag = 0f
@@ -517,7 +537,7 @@ private fun ease(x: Float): Float = FastOutSlowInEasing.transform(x)
  * under it (0 - .5), the opponents fade in (.25 - .45) and the Hitter's Pot and Bet (.375 - .575).
  */
 @Composable
-private fun Backdrop(s: TableState, mode: GameMode?, stake: Int, t: () -> Float) {
+private fun Backdrop(s: TableState, mode: GameMode?, stake: Int, t: () -> Float, slide: () -> Float) {
     val edge = Color(0xFF4A1A28)
     // The middle band changes colour with the bet, and fades from one bet's colours to the next as you move on the bet selection.
     val target = betPalette(stake)
@@ -609,7 +629,7 @@ private fun Backdrop(s: TableState, mode: GameMode?, stake: Int, t: () -> Float)
         Bubble(s, 1, 540f, true)
         Bubble(s, 2, 1145f, false)
     }
-    Shield(s, mode, t)
+    Shield(s, mode, t, slide)
 
     if (!s.viewing) {   // in the table view the same panel is drawn above the cards (ViewBar)
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = seg(t(), 0.375f, 0.575f) }) { PotPanel(s) }
@@ -653,7 +673,8 @@ internal fun PotPanel(s: TableState) {
 
 /** The round badge at the top center: a shield with the round number. */
 @Composable
-private fun Shield(s: TableState, mode: GameMode?, t: () -> Float) {
+private fun Shield(s: TableState, mode: GameMode?, t: () -> Float, slide: () -> Float) {
+    val density = LocalDensity.current.density
     Box(at(780f, 40f, 360f, 210f)) {
         Canvas(Modifier.fillMaxSize()) {
             val k = size.width / 360f
@@ -679,7 +700,15 @@ private fun Shield(s: TableState, mode: GameMode?, t: () -> Float) {
             Spacer(Modifier.height(10.dp))
             Box(Modifier.width(170.dp).height(2.dp).background(Gold.copy(alpha = 0.6f)))
             Spacer(Modifier.height(12.dp))
-            Txt("BET SELECTION", 26f, Cream, FontWeight.Bold, spacing = 3f, center = true)
+            // The line under the casino name: CHOOSE MODE on the main page, BET SELECTION after a mode is picked.
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(Modifier.graphicsLayer { val k = slide(); alpha = 1f - k; translationX = -60f * k * density }) {
+                    Txt("CHOOSE MODE", 26f, Cream, FontWeight.Bold, spacing = 3f, center = true)
+                }
+                Box(Modifier.graphicsLayer { val k = slide(); alpha = k; translationX = 60f * (1f - k) * density }) {
+                    Txt("BET SELECTION", 26f, Cream, FontWeight.Bold, spacing = 3f, center = true)
+                }
+            }
         }
         Column(Modifier.fillMaxWidth().graphicsLayer { alpha = seg(t(), 0.1f, 0.35f) }.padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Txt(mode?.title ?: "", 32f, Gold, FontWeight.Black, serif = true, center = true)   // old Times-style serif

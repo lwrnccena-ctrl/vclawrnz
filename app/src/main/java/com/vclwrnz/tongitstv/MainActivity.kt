@@ -13,7 +13,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.vclwrnz.tongitstv.audio.SoundFx
 import com.vclwrnz.tongitstv.audio.Speech
-import com.vclwrnz.tongitstv.ui.MenuScreen
 import com.vclwrnz.tongitstv.ui.TableScreen
 import com.vclwrnz.tongitstv.ui.TableViewModel
 
@@ -35,13 +34,9 @@ class MainActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         setContent {
-            // Main page, then the table. The bet selection is part of the table screen: choosing a mode opens the table
-            // in its bet-selection state and PLAY brings the table in. Back on the table or on the bet selection returns
-            // to the main page; Back on the main page leaves the app.
-            when {
-                vm.mode != null || vm.pendingMode != null -> TableScreen(vm, onQuit = { vm.exitToMenu() })
-                else -> MenuScreen(balance = vm.balance(), onPick = { vm.choosePending(it) })
-            }
+            // One screen draws everything: the main page (pick a mode) slides into the bet selection, and PLAY brings the table in.
+            // Back on the table or the bet selection returns to the main page; Back on the main page leaves the app.
+            TableScreen(vm, onQuit = { if (vm.mode != null || vm.pendingMode != null) vm.exitToMenu() else finish() })
         }
     }
 

@@ -643,6 +643,8 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         state.coverStake = 0
         pendingMode = null
         mode = null
+        // The main page is drawn by the table screen now, so nothing of the old round may stay behind it.
+        state.reset(); state.dealingNow = false
     }
 
     /** Every win counts as a hit: Tongits, a fight, or the deck running out. */

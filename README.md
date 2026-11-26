@@ -21,7 +21,8 @@ Store these in **Settings** -> **Secrets and variables** -> **Actions**:
 Keep the `.jks` file and its passwords backed up somewhere safe. Every update must be signed with the same key, and each new build needs a higher `versionCode` in `app/build.gradle.kts`.
 
 ## Main page: Classic or Joker Saga
-- The app opens on a main page: **CLASSIC** (the normal 52-card game) or **JOKER SAGA**. D-pad left/right picks, OK plays. Back on the table returns to the main page; Back on the main page exits.
+- The app opens on a main page that shares the bet selection's look (casino shield reading CHOOSE MODE, crimson band, your portrait and balance at the bottom): **CLASSIC** (the normal 52-card game) or **JOKER SAGA**. D-pad left/right picks, OK plays. Picking a mode slides the tiles out to the left and the bet selection in from the right; Back on the bet selection slides back. Back on the table returns to the main page; Back on the main page exits.
+- Launcher icon (adaptive, `mipmap-anydpi-v26` + legacy PNGs) and the Android TV banner (`drawable-xhdpi/banner.png`, 640x360) use the same ace-of-spades artwork.
 - Pick a mode, then the bet (100, 200, 500 or 1000) and two opponents on one landscape screen. Tap a bet card, tap two opponent tiles (or RANDOM), then PLAY. Back returns to the main page.
 - Each mode keeps its own chip balance and Hitter's Pot.
 - **Joker Saga rules**: 2 jokers (one black, one red) are added to the deck, 54 cards. A joker never melds: it cannot be laid down, sapawed, or used to take a discard, so it always stays in your hand. A joker still in your hand at the end of a round costs 15 points. You can dump a joker, and it goes back into the deck at a random spot so it can be drawn again. While the deck holds only jokers, a dumped joker stays on the pile instead, so the round can end. Jokers never count toward a secret meld. The AI dumps its jokers first.

@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -72,67 +73,14 @@ import com.vclwrnz.tongitstv.game.Rank
 import com.vclwrnz.tongitstv.game.Suit
 import kotlinx.coroutines.delay
 
-/**
- * On a screen wider than 16:9 the 1920x1080 design is letterboxed. This continues each band past both sides of the
- * design in the same colour, so the page fills the whole screen. Nothing is stretched, and on 16:9 it sits off-screen.
- * Each band is (y, height, colour).
- */
-@Composable
-private fun WideSides(bands: List<Triple<Float, Float, Color>>) {
-    val side = 1400f
-    for ((y, h, c) in bands) {
-        Box(at(-side, y, side, h).background(c))
-        Box(at(1920f, y, side, h).background(c))
-    }
-}
-
 private val MenuGoldDk = Color(0xFF8A6418)
 private val MenuGoldDk2 = Color(0xFF5A400C)
 private val MenuCardBg = Color(0xFF1A0710)
 private val MenuRail = Color(0xFF3A2012)
 
-/** One full-width band that also runs past both sides of the design (see [WideSides]). */
-@Composable
-private fun Band(y: Float, h: Float, c: Color) {
-    Box(at(-1400f, y, 4720f, h).background(c))
-}
-
 /** -1..1 wave. [clock] runs 0..1 over 16 s; [cycles] is how many times it repeats in that time. */
 private fun wave(clock: Float, cycles: Int, phase: Float): Float =
     sin(2.0 * PI * (clock * cycles + phase)).toFloat()
-
-/** Lettering with a solid extruded edge (stacked copies stepping down and right) and a soft cast shadow. */
-@Composable
-private fun Extruded(text: String, size: Float, y: Float, spacing: Float, face: Color, depth: Int) {
-    Txt(text, size, Color.Black.copy(alpha = 0.35f), FontWeight.Black, spacing = spacing, center = true, modifier = at(depth * 2f + 4f, y + depth * 2f + 4f, 1920f))
-    for (i in depth downTo 1) {
-        Txt(text, size, lerp(MenuGoldDk, MenuGoldDk2, i / depth.toFloat()), FontWeight.Black, spacing = spacing, center = true, modifier = at(i.toFloat(), y + i, 1920f))
-    }
-    Txt(text, size, face, FontWeight.Black, spacing = spacing, center = true, modifier = at(0f, y, 1920f))
-}
-
-/** A short stack of casino chips seen from a slight angle. */
-@Composable
-private fun ChipStack(x: Float, y: Float, face: Color, side: Color, ring: Color, count: Int = 3) {
-    Canvas(at(x, y, 120f, 100f)) {
-        val k = size.width / 120f
-        fun oval(cx: Float, cy: Float, rx: Float, ry: Float, c: Color) =
-            drawOval(c, Offset((cx - rx) * k, (cy - ry) * k), Size(2f * rx * k, 2f * ry * k))
-        oval(66f, 92f, 56f, 8f, Color.Black.copy(alpha = 0.45f))
-        for (i in 0 until count) {
-            val cy = 76f - i * 14f
-            oval(60f, cy + 14f, 38f, 14f, side)
-            drawRect(side, Offset(22f * k, cy * k), Size(76f * k, 14f * k))
-            oval(60f, cy, 38f, 14f, face)
-        }
-        val top = 76f - (count - 1) * 14f
-        drawOval(
-            ring, Offset(34f * k, (top - 9f) * k), Size(52f * k, 18f * k),
-            style = Stroke(3f * k, pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f * k, 7f * k))),
-        )
-        oval(60f, top, 10f, 4f, ring)
-    }
-}
 
 /** A playing card that floats up and down and sways. It has a cast shadow and a visible edge. Moves only its layer, so it's cheap. */
 @Composable
@@ -154,107 +102,96 @@ private fun FloatCard(
     }
 }
 
-/** Main page: pick Classic or Joker Saga. D-pad left/right moves between the two, OK starts, Back exits the app. */
+/** A still card lying on the band: cast shadow, visible edge, tilted. Used for the cards scattered under the tiles. */
 @Composable
-fun MenuScreen(balance: Int, onPick: (GameMode) -> Unit) {
-    val first = remember { FocusRequester() }
+private fun ScatterCard(x: Float, y: Float, rot: Float, card: Card) {
+    val corner = RoundedCornerShape(12.dp)
+    Box(at(x, y).graphicsLayer { rotationZ = rot }) {
+        Box(Modifier.offset(6.dp, 10.dp).size(110.dp, 154.dp).clip(corner).background(Color.Black.copy(alpha = 0.35f)))
+        Box(Modifier.offset(0.dp, 5.dp).size(110.dp, 154.dp).clip(corner).background(Color(0xFFCFC6AE)))
+        CardFace(card, 110f, false, false)
+    }
+}
+
+/** How far the main page and the bet selection slide (design units). More than the half-width a wide phone adds on each side, so nothing peeks in. */
+internal const val SLIDE_DIST = 2500f
+
+/**
+ * The main page's content: the two mode tiles, the speech button and the hint line. The table screen draws everything else
+ * around it (bars, band, shield, your portrait and balance), so those stay put while this slides out to the left and the bet
+ * selection slides in from the right. [slide] runs 0 (this page) -> 1 (bet selection). D-pad left/right moves between the
+ * tiles, OK picks one. Only [active] while it is the page being shown.
+ */
+@Composable
+internal fun ModePicker(active: Boolean, slide: () -> Float, focusMode: GameMode, onPick: (GameMode) -> Unit) {
+    val density = LocalDensity.current.density
     val ctx = LocalContext.current
+    val classicFocus = remember { FocusRequester() }
+    val jokerFocus = remember { FocusRequester() }
     var voiceOn by remember { mutableStateOf(Speech.enabled) }
     val clock = rememberInfiniteTransition(label = "menu").animateFloat(
         0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing)), label = "clock",
     )
-    LaunchedEffect(Unit) {
-        repeat(10) { try { first.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) } }
+    LaunchedEffect(active) {
+        if (active) {
+            val target = if (focusMode == GameMode.JOKER_SAGA) jokerFocus else classicFocus
+            repeat(10) { try { target.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) } }
+        }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF080506))) {
-        val scale = minOf(maxWidth.value / 1920f, maxHeight.value / 1080f)
-        Box(
-            Modifier.align(Alignment.Center).requiredSize(1920.dp, 1080.dp)
-                .graphicsLayer { scaleX = scale; scaleY = scale }
+    Box(
+        Modifier.fillMaxSize()
+            .graphicsLayer { translationX = -slide() * SLIDE_DIST * density }
+            .focusProperties { canFocus = active },
+    ) {
+        // A few cards scattered on the band; the tiles lie on top of them, so some only peek out from behind.
+        ScatterCard(60f, 300f, -16f, Card(Rank.KING, Suit.DIAMONDS))
+        ScatterCard(110f, 640f, 12f, Card(Rank.SEVEN, Suit.CLUBS))
+        ScatterCard(150f, 800f, -8f, Card(Rank.ACE, Suit.HEARTS))
+        ScatterCard(480f, 790f, 9f, Card(Rank.TEN, Suit.SPADES))
+        ScatterCard(915f, 340f, 14f, Card(Rank.JACK, Suit.CLUBS))
+        ScatterCard(930f, 800f, -12f, Card(Rank.QUEEN, Suit.HEARTS))
+        ScatterCard(1390f, 810f, 7f, Card(Rank.FIVE, Suit.DIAMONDS))
+        ScatterCard(1740f, 330f, 15f, Card(Rank.NINE, Suit.HEARTS))
+        ScatterCard(1700f, 660f, -11f, Card(Rank.ACE, Suit.CLUBS))
+        ScatterCard(1650f, 790f, 10f, Card(Rank.QUEEN, Suit.SPADES))
+        ModeCard(
+            x = 230f, y = 345f, mode = GameMode.CLASSIC,
+            tagline = "THE TRADITIONAL GAME",
+            lines = listOf("52 cards, no jokers", "Sets and runs, sapaw, fight, Tongits"),
+            clock = clock, focusRequester = classicFocus, onPick = onPick,
         ) {
-            // Same bands as the table: dark bar, crimson spotlight, green felt.
-            Box(at(0f, 0f, 1920f, 1080f).background(Brush.radialGradient(listOf(Color(0xFF16452D), Color(0xFF07140D)))))
-            Box(at(0f, 150f, 1920f, 170f).background(Brush.radialGradient(listOf(Color(0xFFFF2F7E), Color(0xFFB0124F), Color(0xFF5A0820)))))
-            Box(at(0f, 0f, 1920f, 150f).background(Color(0xFF14080D)))
-            Box(at(0f, 1000f, 1920f, 80f).background(Color(0xFF12060A)))
-            WideSides(listOf(
-                Triple(0f, 1080f, Color(0xFF07140D)),     // felt: the gradient ends in this colour at its edges
-                Triple(150f, 170f, Color(0xFF5A0820)),    // crimson band
-                Triple(0f, 150f, Color(0xFF14080D)),      // top bar
-                Triple(1000f, 80f, Color(0xFF12060A)),    // bottom bar
-            ))
-
-            // Depth: shadows under the bars, gold trim lines, and a wooden table rail along the bottom.
-            Band(152f, 14f, Color.Black.copy(alpha = 0.30f))
-            Band(306f, 14f, Color.Black.copy(alpha = 0.30f))
-            Band(148f, 4f, Gold.copy(alpha = 0.7f))
-            Band(318f, 4f, Gold.copy(alpha = 0.7f))
-            Band(960f, 12f, Color.Black.copy(alpha = 0.32f))
-            Band(972f, 28f, MenuRail)
-            Band(972f, 4f, Color(0xFF9A6A3C))
-            Band(992f, 8f, Color(0xFF24120A))
-            Band(998f, 4f, Gold.copy(alpha = 0.7f))
-
-            // Faint suit marks on the felt (the outer two only show on wide screens).
-            val mark = Color.White.copy(alpha = 0.05f)
-            Txt("♠", 220f, mark, FontWeight.Normal, center = true, modifier = at(-300f, 440f, 240f))
-            Txt("♥", 220f, mark, FontWeight.Normal, center = true, modifier = at(-180f, 700f, 240f))
-            Txt("♦", 220f, mark, FontWeight.Normal, center = true, modifier = at(1860f, 440f, 240f))
-            Txt("♣", 220f, mark, FontWeight.Normal, center = true, modifier = at(1740f, 700f, 240f))
-
-            ChipStack(90f, 860f, Color(0xFFC62828), Color(0xFF7A1414), Cream)
-            ChipStack(1710f, 860f, Gold, MenuGoldDk, MenuCardBg)
-
-            Txt("LWRNZ CASINO", 32f, Gold, FontWeight.Black, spacing = 9f, center = true, modifier = at(0f, 14f, 1920f))
-            // Balance pill, raised on its own edge.
-            Box(at(680f, 62f, 560f, 76f)) {
-                val pill = RoundedCornerShape(32.dp)
-                Box(at(0f, 8f, 560f, 64f).clip(pill).background(MenuGoldDk2))
-                Box(Modifier.size(560.dp, 64.dp).clip(pill).background(MenuCardBg).border(3.dp, Gold, pill)) {
-                    Box(at(40f, 6f, 480f, 8f).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.12f)))
-                    Txt("BALANCE  ${betMoney(balance)}", 36f, Gold, FontWeight.Black, spacing = 4f, center = true, modifier = at(0f, 11f, 560f))
-                }
+            // A little fan of cards that sways and floats.
+            val fan = listOf(Card(Rank.ACE, Suit.SPADES), Card(Rank.KING, Suit.HEARTS), Card(Rank.QUEEN, Suit.CLUBS))
+            fan.forEachIndexed { i, c ->
+                FloatCard(
+                    clock, cycles = 5, phase = i * 0.33f, baseRot = (i - 1) * 9f, sway = 3f, bob = 10f,
+                    modifier = Modifier.offset((95 + i * 70).dp, (22 + (if (i == 1) -8 else 4)).dp), card = c,
+                )
             }
-            Extruded("TONGITS", 110f, 172f, 14f, Cream, 7)
-            Txt("CHOOSE YOUR GAME", 30f, Color.Black.copy(alpha = 0.4f), FontWeight.Bold, spacing = 6f, center = true, modifier = at(0f, 333f, 1920f))
-            Txt("CHOOSE YOUR GAME", 30f, Gold, FontWeight.Bold, spacing = 6f, center = true, modifier = at(0f, 330f, 1920f))
-
-            ModeCard(
-                x = 230f, mode = GameMode.CLASSIC,
-                tagline = "THE TRADITIONAL GAME",
-                lines = listOf("52 cards, no jokers", "Sets and runs, sapaw, fight, Tongits"),
-                clock = clock, focusRequester = first, onPick = onPick,
-            ) {
-                // A little fan of cards that sways and floats.
-                val fan = listOf(Card(Rank.ACE, Suit.SPADES), Card(Rank.KING, Suit.HEARTS), Card(Rank.QUEEN, Suit.CLUBS))
-                fan.forEachIndexed { i, c ->
-                    FloatCard(
-                        clock, cycles = 5, phase = i * 0.33f, baseRot = (i - 1) * 9f, sway = 3f, bob = 10f,
-                        modifier = Modifier.offset((95 + i * 70).dp, (22 + (if (i == 1) -8 else 4)).dp), card = c,
-                    )
-                }
+        }
+        ModeCard(
+            x = 1010f, y = 345f, mode = GameMode.JOKER_SAGA,
+            tagline = "TWO JOKERS JOIN THE DECK",
+            lines = listOf("54 cards: 2 jokers", "Jokers are wild in your hand, never dropped"),
+            clock = clock, focusRequester = jokerFocus, onPick = onPick,
+        ) {
+            val jokers = listOf(Card(Rank.JOKER, Suit.SPADES), Card(Rank.JOKER, Suit.HEARTS))
+            jokers.forEachIndexed { i, c ->
+                FloatCard(
+                    clock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -8f else 8f, sway = if (i == 0) 3f else -3f, bob = 12f,
+                    modifier = Modifier.offset((135 + i * 100).dp, (22 + (if (i == 0) 4 else -8)).dp), card = c,
+                )
             }
-            ModeCard(
-                x = 1010f, mode = GameMode.JOKER_SAGA,
-                tagline = "TWO JOKERS JOIN THE DECK",
-                lines = listOf("54 cards: 2 jokers", "Jokers are wild in your hand, never dropped"),
-                clock = clock, focusRequester = null, onPick = onPick,
-            ) {
-                val jokers = listOf(Card(Rank.JOKER, Suit.SPADES), Card(Rank.JOKER, Suit.HEARTS))
-                jokers.forEachIndexed { i, c ->
-                    FloatCard(
-                        clock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -8f else 8f, sway = if (i == 0) 3f else -3f, bob = 12f,
-                        modifier = Modifier.offset((135 + i * 100).dp, (22 + (if (i == 0) 4 else -8)).dp), card = c,
-                    )
-                }
-            }
-            SpeechToggle(voiceOn) {
-                voiceOn = !voiceOn
-                Speech.enabled = voiceOn
-                if (!voiceOn) Speech.stop()
-                ctx.getSharedPreferences("tongits", android.content.Context.MODE_PRIVATE).edit().putBoolean("voice", voiceOn).apply()
-            }
-            Txt("D-pad: choose  ·  OK: play  ·  Back: exit", 24f, Cream, FontWeight.Medium, center = true, modifier = at(0f, 1026f, 1920f))
+        }
+        SpeechToggle(voiceOn) {
+            voiceOn = !voiceOn
+            Speech.enabled = voiceOn
+            if (!voiceOn) Speech.stop()
+            ctx.getSharedPreferences("tongits", android.content.Context.MODE_PRIVATE).edit().putBoolean("voice", voiceOn).apply()
+        }
+        // The hint sits in your bar, like on the bet selection.
+        Box(at(1000f, 1020f, 830f, 40f), contentAlignment = Alignment.CenterEnd) {
+            Txt("D-pad or swipe: choose  ·  OK: play  ·  Back: exit", 24f, Cream, FontWeight.Medium)
         }
     }
 }
@@ -283,14 +220,14 @@ private fun SpeechToggle(on: Boolean, onToggle: () -> Unit) {
 /** A raised slab: cast shadow, a visible edge, a glossy top and an inner bevel. The focused one lifts, hovers and glows. */
 @Composable
 private fun ModeCard(
-    x: Float, mode: GameMode, tagline: String, lines: List<String>,
+    x: Float, y: Float, mode: GameMode, tagline: String, lines: List<String>,
     clock: State<Float>, focusRequester: FocusRequester?, onPick: (GameMode) -> Unit, art: @Composable () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val lift = animateFloatAsState(if (focused) 1f else 0f, tween(180, easing = FastOutSlowInEasing), label = "lift")
     val shape = RoundedCornerShape(22.dp)
     Box(
-        at(x, 420f, 680f, 520f).graphicsLayer {
+        at(x, y, 680f, 520f).graphicsLayer {
             val l = lift.value
             val hover = 10f * (0.5f + 0.5f * wave(clock.value, 4, 0f)) * l
             translationY = -(14f * l + hover).dp.toPx()
