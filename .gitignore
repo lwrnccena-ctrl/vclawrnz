@@ -8,3 +8,6 @@ local.properties
 *.jks
 *.keystore
 keystore.properties
+*.bak
+.*_backup/
+*.patch

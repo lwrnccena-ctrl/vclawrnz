@@ -71,3 +71,6 @@ Every character plays differently (AiStyles in TongitsAi.kt; the style is not sh
 - It switches on when `app/google-services.json` exists. Without that file the game builds and runs as before and the row says it isn't set up. No Play Console account is needed.
 - Free setup at console.firebase.google.com: 1) Add project. 2) Build -> Authentication -> Sign-in method -> Google: enable it. 3) Build -> Firestore Database -> Create database, then Rules, paste: `rules_version = '2'; service cloud.firestore { match /databases/{db}/documents { match /players/{uid} { allow read, write: if request.auth != null && request.auth.uid == uid; } } }` and Publish. 4) Project settings -> Add app -> Android: package `com.vclwrnz.tongitstv` and the SHA-1 of the key that signs your APK (`keytool -list -v -keystore release.jks`; the throwaway debug key changes and won't work). 5) Download `google-services.json` AFTER steps 2 and 4 and put it in the `app/` folder.
 - Google sign-in is made for phones and tablets; on Android TV it may not be available, so test it on the mobile build.
+
+## Turn order
+- Turns and the deal go counter-clockwise: you, then the right opponent, then the left opponent.

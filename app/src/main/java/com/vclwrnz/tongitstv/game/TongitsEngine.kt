@@ -38,7 +38,7 @@ class TongitsEngine(
         players.forEach { it.hand.clear(); it.melds.clear(); it.burned = false }
         result = null
         stock.addAll(fullDeck(jokers).shuffled(rng))
-        val order = (0 until players.size).map { (dealer + it) % players.size }   // dealer is dealt first
+        val order = (0 until players.size).map { (dealer - it + players.size) % players.size }   // dealer is dealt first
         repeat(12) { order.forEach { giveFromStock(it) } }
         giveFromStock(dealer)
         current = dealer
@@ -176,7 +176,7 @@ class TongitsEngine(
             finish(stockEmptyWinner(), ResultKind.STOCK_EMPTY, burned = burnedPlayers())
             return
         }
-        current = (current + 1) % players.size
+        current = (current + players.size - 1) % players.size   // counter-clockwise: you, right opponent, left opponent
         phase = Phase.DRAW
         listener(GameEvent.TurnChanged(current))
     }
