@@ -59,3 +59,9 @@ Every character plays differently (AiStyles in TongitsAi.kt; the style is not sh
 
 ## Settings
 - The SETTINGS button (main page, top right) opens a page of switches, saved between launches: Speech, Mandatory sapaw, Value of ace, Value of king, Value of 4 of a kind. D-pad up/down moves, OK switches, Back closes. Switching a value off means that bonus is neither counted nor paid at the end of a round; switching Mandatory sapaw off lets you (and the AI) discard a card that fits a meld.
+
+## Coins
+- Coins are a rare second currency, shown in a pill beside your chip balance. **1 coin swaps for 100,000 chips**: on the main page press D-pad down to SWAP and OK (one coin per press). Coins are saved between launches and shared by both modes.
+- How you get coins: 1 coin as a welcome gift on a brand new player's first launch; 1 coin the first time your balance climbs into each higher bet (200, 1,000, 5,000 and so on, each bet pays once, ever); and a rare chance (about 1 round in 80) that a coin turns up in the deck at the end of a round. Swapping coins into chips does not pay tier coins, those are earned by playing your way up.
+- Tune it at the top of TableState.kt: COIN_CHIPS, COIN_DECK_CHANCE, COIN_WELCOME, COIN_PER_TIER.
+- The coin is drawn in code (CoinIcon in TableScreen.kt): a premium gold coin with a reeded rim, a ring of beads, a small star and the letters MVC engraved on its face.

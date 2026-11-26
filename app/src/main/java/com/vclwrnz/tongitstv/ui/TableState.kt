@@ -31,6 +31,13 @@ const val START_BALANCE = 1000
 /** When you can't cover the ante at the 100 bet, your chips refill to this. */
 const val REFILL_BALANCE = 1000
 const val DEFAULT_STAKE = 100
+/** Coins: a rare second currency. One coin swaps for this many chips (SWAP on the main page). */
+const val COIN_CHIPS = 100_000
+/** Chance per finished round that a coin turns up in the deck (0.012 = about 1 round in 80). Lower it to make coins rarer. */
+const val COIN_DECK_CHANCE = 0.012
+/** Coins for a new player's first launch, and for reaching each new bet tier for the first time. */
+const val COIN_WELCOME = 1
+const val COIN_PER_TIER = 1
 /** Bets from this one up are hard tables: the casino regulars only, and sharper AI (AiStyles.hard). */
 const val HARD_FROM = 10000
 /** The 1,000,000 bet and up: super hardcore tables (AiStyles.superHard). It needs a balance of 50,000,000. */
@@ -531,6 +538,65 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
 
     init { state.roundsPlayed = prefs.getInt("rounds_played", 0) }
 
+    // ------------------------------------------------------------ coins
+    /** Coins you own (saved). 1 coin = COIN_CHIPS chips; swap them on the main page. */
+    var coins by mutableStateOf(prefs.getInt("coins", 0))
+        private set
+    /** Bumped when the saved balance changes outside a round (a swap) so the balance on screen refreshes. */
+    private var bankTick by mutableStateOf(0)
+    /** A short message about coins (earned or swapped), shown for a few seconds. */
+    var coinToast by mutableStateOf<String?>(null)
+        private set
+
+    private fun toast(msg: String) {
+        coinToast = msg
+        viewModelScope.launch { delay(3500); if (coinToast == msg) coinToast = null }
+    }
+
+    private fun addCoins(n: Int) {
+        coins += n
+        prefs.edit().putInt("coins", coins).apply()
+    }
+
+    /** The highest bet tier (index in STAKE_TIERS) a balance reaches. */
+    private fun tierOf(balance: Int): Int = STAKE_TIERS.indexOfLast { balance >= it.first }.coerceAtLeast(0)
+
+    /** Coins owed for bet tiers reached for the first time (each tier pays once, ever). Marks them as paid. */
+    private fun claimTierCoins(balance: Int): Int {
+        val reached = tierOf(balance)
+        val paid = prefs.getInt("coin_tier", 0)
+        if (reached <= paid) return 0
+        prefs.edit().putInt("coin_tier", reached).apply()
+        return (reached - paid) * COIN_PER_TIER
+    }
+
+    init {
+        // A brand new player (nothing saved yet) gets a welcome coin; the flag keeps it from ever being given twice.
+        if (!prefs.getBoolean("coin_welcome", false)) {
+            val brandNew = !prefs.contains("bank") && prefs.getInt("rounds_played", 0) == 0
+            prefs.edit().putBoolean("coin_welcome", true).apply()
+            if (brandNew) { addCoins(COIN_WELCOME); toast("+$COIN_WELCOME COIN  ·  Welcome to LWRNZ Casino") }
+        }
+        // Someone who already climbed to a higher bet before this update gets those tier coins once.
+        val owed = claimTierCoins(prefs.getInt("bank", START_BALANCE))
+        if (owed > 0) { addCoins(owed); toast("+$owed COIN  ·  For the bets you reached") }
+    }
+
+    /** SWAP on the main page: 1 coin becomes COIN_CHIPS chips on your balance. Returns true if it swapped. */
+    fun swapCoin(): Boolean {
+        if (mode != null || pendingMode != null) return false
+        if (coins < 1) { toast("You have no coins to swap"); return false }
+        val base = balance()
+        val next = (base.toLong() + COIN_CHIPS).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        coins -= 1
+        // Tiers reached by swapping don't pay a coin: those coins are earned by playing your way up.
+        prefs.edit().putInt("coins", coins).putInt("bank", next)
+            .putInt("coin_tier", maxOf(prefs.getInt("coin_tier", 0), tierOf(next))).apply()
+        bankTick++
+        toast("Swapped 1 coin for ${String.format(java.util.Locale.US, "%,d", COIN_CHIPS)} chips")
+        return true
+    }
+
     /** Which playstyle a seat uses: normal, hard table, or the super hardcore 1,000,000 table. */
     private fun styleFor(name: String): AiStyle = when {
         isSuperHard(state.stake) -> AiStyles.superHard(name)
@@ -559,7 +625,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The one balance shown on the main page and used in both modes; a balance too low to ante shows as the refill. */
     fun balance(): Int {
-        val b = prefs.getInt("bank", START_BALANCE)
+        val b = prefs.getInt("bank", START_BALANCE) + 0 * bankTick   // reading bankTick makes the screen refresh after a swap
         return if (b < stakeFor(b) + stakeFor(b) / 2) REFILL_BALANCE else b
     }
 
@@ -737,6 +803,17 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         }
         prefs.edit().putInt("bank", state.chips).putInt(key("pot_carry"), state.potCarry)
             .putInt(key("hitter"), state.hitter).putInt(key("hits"), state.hits).apply()
+        // Coins: one for each new bet tier your balance has reached, and now and then one turns up in the deck.
+        val tierCoins = claimTierCoins(state.chips)
+        val deckCoin = if (Math.random() < COIN_DECK_CHANCE) 1 else 0
+        if (tierCoins + deckCoin > 0) {
+            addCoins(tierCoins + deckCoin)
+            val why = listOfNotNull(
+                if (tierCoins > 0) "You reached a higher bet" else null,
+                if (deckCoin > 0) "Found in the deck" else null,
+            ).joinToString(" · ")
+            toast("+${tierCoins + deckCoin} COIN  ·  $why")
+        }
     }
 
     /**

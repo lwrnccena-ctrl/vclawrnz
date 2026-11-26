@@ -133,6 +133,7 @@ internal const val SLIDE_DIST = 2500f
 @Composable
 internal fun ModePicker(
     active: Boolean, slide: () -> Float, focus: Int, settingsOpen: Boolean, onSettings: () -> Unit, onPick: (GameMode) -> Unit,
+    coins: Int = 0, onSwap: () -> Unit = {},
 ) {
     val density = LocalDensity.current.density
     val classicFocus = remember { FocusRequester() }
@@ -193,12 +194,28 @@ internal fun ModePicker(
       // The settings button and the hint stay where they are and just fade out.
       Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - slide() }) {
         SettingsButton(settingsFocus, onSettings)
+        SwapButton(coins > 0, onSwap)
         // The hint sits in your bar, like on the bet selection.
         Box(at(1000f, 1020f, 830f, 40f).graphicsLayer { alpha = hintAlpha }, contentAlignment = Alignment.CenterEnd) {
             Txt("D-pad or swipe: choose  ·  OK: play  ·  Back: exit", 24f, Cream, FontWeight.Medium)
         }
       }
     }
+}
+
+/** Beside your coin count on the main page: swaps 1 coin for 100,000 chips (D-pad down from the tiles, OK). Dimmed with no coins. */
+@Composable
+private fun SwapButton(hasCoins: Boolean, onSwap: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(30.dp)
+    Box(
+        at(700f, 1004f, 112f, 70f)
+            .clip(shape).background(if (hasCoins) Gold else Color(0xFF6B5A3A))
+            .border(if (focused) 5.dp else 2.dp, if (focused) Color.White else Gold, shape)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable { SoundFx.click(); onSwap() },
+        contentAlignment = Alignment.Center,
+    ) { Txt("SWAP", 26f, Ink, FontWeight.Black, center = true) }
 }
 
 /** Top-right button on the main page: opens the settings page. */

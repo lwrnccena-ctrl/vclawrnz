@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -222,6 +223,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
                 active = atMenu && !settingsOpen, slide = slideV, focus = menuFocus, settingsOpen = settingsOpen,
                 onSettings = { menuFocus = 2; settingsOpen = true },
                 onPick = { menuFocus = if (it == GameMode.JOKER_SAGA) 1 else 0; vm.choosePending(it) },
+                coins = vm.coins, onSwap = { vm.swapCoin() },
             )
             if (showSelection) BetSelection(
                 chosen = chosen, balance = vm.balance(), active = betting, t = t, slide = slideV,
@@ -231,6 +233,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
             SettingsScreen(open = settingsOpen && atMenu)
             for (f in s.fx.toList()) key(f.id) { FxView(f, s) }
             Banner(s)
+            CoinToast(vm)
             for (b in s.chipFlights.toList()) key(b.id) { ChipFlight(s, b) }
             DumpedOverlay(s)
             ChallengeOverlay(vm)
@@ -906,6 +909,16 @@ private fun Hud(vm: TableViewModel, onQuit: () -> Unit, betting: Boolean, t: () 
         Spacer(Modifier.width(12.dp))
         Txt(fmt(if (betting) vm.balance() else s.chips), 42f, Gold, FontWeight.Black)
     }
+    // Your coins (a rare currency: 1 coin swaps for 100,000 chips on the main page), in a pill beside the balance.
+    Row(
+        at(516f, 1004f, 170f, 70f).slab(30.dp, Color(0xFF160B2A), 6.dp).clip(balShape).frosted(balShape, Color(0xB32B1744)).raised(balShape)
+            .border(2.dp, Gold, balShape).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CoinIcon(52.dp)
+        Spacer(Modifier.width(12.dp))
+        Txt(fmt(vm.coins), 42f, Gold, FontWeight.Black)
+    }
     // The number-key buttons come in last.
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = seg(t(), 0.7f, 0.9f) }) {
     KeyButton("2", "DRAW", at(820f, 1010f, 190f, 60f), draw) { vm.draw() }
@@ -1009,6 +1022,108 @@ private fun Banner(s: TableState) {
                 .border(3.dp, Gold, RoundedCornerShape(22.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center,
         ) { Txt(b, 23f, center = true, modifier = Modifier.fillMaxWidth()) }
+    }
+}
+
+/**
+ * A premium gold coin stamped MVC: a rim lit like brushed metal, a reeded edge, a groove and a ring of beads around a raised
+ * face with a soft sheen, the letters MVC engraved (dark letters, light lower edge) under a small star, and a sparkle on the rim.
+ */
+@Composable
+private fun CoinIcon(size: Dp, modifier: Modifier = Modifier) {
+    val paint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.SERIF, android.graphics.Typeface.BOLD)
+            textAlign = android.graphics.Paint.Align.CENTER
+            letterSpacing = 0.03f
+        }
+    }
+    Canvas(modifier.size(size)) {
+        val d = this.size.minDimension
+        val side = d * 0.08f                         // visible thickness under the coin
+        val r = (d - side) / 2f
+        val c = Offset(d / 2f, r)
+        val deep = Color(0xFF7A4E06)
+        val mid = Color(0xFFB07A12)
+        val light = Color(0xFFFFF0B0)
+        drawCircle(Color(0x66000000), r, Offset(c.x + d * 0.03f, c.y + side + d * 0.04f))   // cast shadow
+        drawCircle(deep, r, Offset(c.x, c.y + side))                                        // the coin's side
+        drawCircle(                                                                         // rim: light sweeping round like polished metal
+            Brush.sweepGradient(
+                listOf(
+                    Color(0xFFFFE9A0), Color(0xFFD79D2C), Color(0xFF9A6A0C), Color(0xFFF2C14E),
+                    Color(0xFFFFF0B0), Color(0xFFD79D2C), Color(0xFF9A6A0C), Color(0xFFFFE9A0),
+                ),
+                center = c,
+            ), r, c,
+        )
+        drawCircle(deep, r, c, style = Stroke(d * 0.025f))                                  // outline
+        drawCircle(                                                                         // reeded edge
+            deep.copy(alpha = 0.55f), r * 0.93f, c,
+            style = Stroke(d * 0.045f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(d * 0.012f, d * 0.022f))),
+        )
+        drawCircle(deep, r * 0.80f, c, style = Stroke(d * 0.03f))                           // groove round the face
+        drawCircle(                                                                         // raised face with a sheen
+            Brush.radialGradient(
+                listOf(Color(0xFFFFE08A), Gold, Color(0xFFC98E22)),
+                center = Offset(c.x - r * 0.3f, c.y - r * 0.35f), radius = r * 1.1f,
+            ), r * 0.78f, c,
+        )
+        drawCircle(                                                                         // ring of beads
+            mid, r * 0.70f, c,
+            style = Stroke(d * 0.025f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(d * 0.014f, d * 0.03f))),
+        )
+        // Small star above the letters.
+        val star = Path()
+        val sc = Offset(c.x, c.y - r * 0.36f)
+        for (k in 0 until 10) {
+            val rad = if (k % 2 == 0) r * 0.11f else r * 0.045f
+            val a = (-PI / 2 + k * PI / 5).toFloat()
+            val pt = Offset(sc.x + rad * cos(a), sc.y + rad * sin(a))
+            if (k == 0) star.moveTo(pt.x, pt.y) else star.lineTo(pt.x, pt.y)
+        }
+        star.close()
+        drawPath(star, deep)
+        // MVC, engraved: a light lower edge first, then the dark letters on top.
+        val ts = r * 0.52f
+        paint.textSize = ts
+        val base = c.y + r * 0.30f
+        val nc = drawContext.canvas.nativeCanvas
+        paint.color = 0xCCFFF0B0.toInt()
+        nc.drawText("MVC", c.x + d * 0.012f, base + d * 0.016f, paint)
+        paint.color = 0xFF5E3A04.toInt()
+        nc.drawText("MVC", c.x, base, paint)
+        // A four-point sparkle on the rim and a soft light from the top left.
+        val g = Offset(c.x - r * 0.62f, c.y - r * 0.64f)
+        val gl = r * 0.17f
+        drawPath(
+            Path().apply {
+                moveTo(g.x, g.y - gl); lineTo(g.x + gl * 0.22f, g.y - gl * 0.22f); lineTo(g.x + gl, g.y); lineTo(g.x + gl * 0.22f, g.y + gl * 0.22f)
+                lineTo(g.x, g.y + gl); lineTo(g.x - gl * 0.22f, g.y + gl * 0.22f); lineTo(g.x - gl, g.y); lineTo(g.x - gl * 0.22f, g.y - gl * 0.22f); close()
+            },
+            Color(0xDDFFFFFF),
+        )
+        drawArc(
+            Color(0x55FFFFFF), startAngle = 200f, sweepAngle = 70f, useCenter = false,
+            topLeft = Offset(c.x - r * 0.9f, c.y - r * 0.9f), size = Size(r * 1.8f, r * 1.8f), style = Stroke(d * 0.04f),
+        )
+    }
+}
+
+/** Slides over everything for a few seconds when you earn or swap coins. */
+@Composable
+private fun CoinToast(vm: TableViewModel) {
+    val msg = vm.coinToast ?: return
+    Box(Modifier.zIndex(600f).offset(410.dp, 905.dp).width(1100.dp), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.clip(RoundedCornerShape(36.dp)).frosted(RoundedCornerShape(36.dp), Color(0xEE0B0409))
+                .border(3.dp, Gold, RoundedCornerShape(36.dp)).padding(horizontal = 28.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CoinIcon(52.dp)
+            Spacer(Modifier.width(16.dp))
+            Txt(msg, 30f, Gold, FontWeight.Black)
+        }
     }
 }
 
