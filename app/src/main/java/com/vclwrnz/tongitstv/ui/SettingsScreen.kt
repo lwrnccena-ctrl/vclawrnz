@@ -28,6 +28,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.vclwrnz.tongitstv.BuildConfig
 import com.vclwrnz.tongitstv.audio.SoundFx
 import com.vclwrnz.tongitstv.audio.Speech
 import com.vclwrnz.tongitstv.game.CloudSave
@@ -53,15 +54,18 @@ internal fun SettingsScreen(open: Boolean) {
         if (open) repeat(10) { try { first.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) } }
     }
     val shape = RoundedCornerShape(26.dp)
+    // The TV build has no Google account row (no cloud save there), so its panel is the shorter one.
+    val tv = BuildConfig.IS_TV
+    val panelH = if (tv) 670f else 780f
     Box(
         Modifier.fillMaxSize().graphicsLayer { alpha = fade }
             .background(Color(0xB0080206))
             .pointerInput(Unit) { detectTapGestures { } }   // taps don't reach the main page behind
     ) {
-        Box(at(310f, 190f, 1300f, 780f)) {
-            Box(at(0f, 16f, 1300f, 780f).clip(shape).background(PanelEdge))
-            Box(Modifier.size(1300.dp, 780.dp).clip(shape).background(PanelBg).border(4.dp, Gold, shape)) {
-                Box(at(14f, 14f, 1272f, 752f).border(2.dp, Gold.copy(alpha = 0.3f), RoundedCornerShape(16.dp)))
+        Box(at(310f, if (tv) 280f else 190f, 1300f, panelH)) {
+            Box(at(0f, 16f, 1300f, panelH).clip(shape).background(PanelEdge))
+            Box(Modifier.size(1300.dp, panelH.dp).clip(shape).background(PanelBg).border(4.dp, Gold, shape)) {
+                Box(at(14f, 14f, 1272f, panelH - 28f).border(2.dp, Gold.copy(alpha = 0.3f), RoundedCornerShape(16.dp)))
                 Txt("SETTINGS", 54f, Gold, FontWeight.Black, spacing = 8f, center = true, modifier = at(0f, 24f, 1300f))
                 SettingRow(
                     "Speech", "Opponents speak their lines out loud", speechOn, at(60f, 112f, 1180f, 94f), first,
@@ -87,7 +91,7 @@ internal fun SettingsScreen(open: Boolean) {
                     "Value of 4 of a kind", "Four of a kind kept in hand is paid by every opponent (the stake)", GameSettings.quadBonus,
                     at(60f, 544f, 1180f, 94f), null,
                 ) { GameSettings.updateQuadBonus(!GameSettings.quadBonus) }
-                SettingRow(
+                if (!tv) SettingRow(
                     "Google account",
                     CloudSave.message ?: when {
                         !CloudSave.available -> "Not set up yet: add google-services.json from Firebase (see the README)"

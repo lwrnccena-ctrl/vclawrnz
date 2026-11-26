@@ -74,3 +74,7 @@ Every character plays differently (AiStyles in TongitsAi.kt; the style is not sh
 
 ## Turn order
 - Turns and the deal go counter-clockwise: you, then the right opponent, then the left opponent.
+
+## Lean TV build
+- The TV build leaves out Google sign-in and cloud save (Firebase and the Google libraries are only in the phone build), so it is smaller and starts faster on a TV box. Its progress saves on the box. The phone build keeps the Google account row.
+- The real code is in `app/src/mobile/.../game/CloudSave.kt`; the TV build uses the empty stand-in in `app/src/tv/.../game/CloudSave.kt`.

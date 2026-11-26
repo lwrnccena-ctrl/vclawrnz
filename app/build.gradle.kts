@@ -15,8 +15,8 @@ android {
         applicationId = "com.vclwrnz.tongitstv"
         minSdk = 24
         targetSdk = 34
-        versionCode = 59
-        versionName = "5.9"
+        versionCode = 60
+        versionName = "6.0"
     }
 
     // 1. Differentiate Mobile vs. Lightweight Android TV
@@ -105,10 +105,11 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.3")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-    implementation(platform("com.google.firebase:firebase-bom:33.1.2"))
-    implementation("com.google.firebase:firebase-auth")        // sign in with Google
-    implementation("com.google.firebase:firebase-firestore")   // the saved game
-    implementation("androidx.credentials:credentials:1.3.0")
-    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
-    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    // Google sign-in and cloud save are in the phone build only; the TV build stays lean without them.
+    "mobileImplementation"(platform("com.google.firebase:firebase-bom:33.1.2"))
+    "mobileImplementation"("com.google.firebase:firebase-auth")        // sign in with Google
+    "mobileImplementation"("com.google.firebase:firebase-firestore")   // the saved game
+    "mobileImplementation"("androidx.credentials:credentials:1.3.0")
+    "mobileImplementation"("androidx.credentials:credentials-play-services-auth:1.3.0")
+    "mobileImplementation"("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 }
