@@ -673,7 +673,7 @@ private fun Shield(s: TableState, mode: GameMode?, t: () -> Float) {
             drawPath(inner, Gold, style = Stroke(3f * k))
         }
         // Bet selection: the shield names the casino; it cross-fades into the round badge once PLAY is pressed.
-        Column(Modifier.fillMaxWidth().graphicsLayer { alpha = 1f - seg(t(), 0.1f, 0.35f) }.padding(top = 66.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().graphicsLayer { alpha = 1f - seg(t(), 0.1f, 0.35f) }.padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Txt("LWRNZ CASINO", 30f, Gold, FontWeight.Black, serif = true, spacing = 3f, center = true)
             Spacer(Modifier.height(10.dp))
             Box(Modifier.width(170.dp).height(2.dp).background(Gold.copy(alpha = 0.6f)))
