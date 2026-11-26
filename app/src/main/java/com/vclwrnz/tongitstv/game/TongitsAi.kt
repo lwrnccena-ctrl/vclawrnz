@@ -18,6 +18,7 @@ class AiStyle(
     val caution: Int = 0,              // discard: how much cards close to the opponents' melds are kept back (safer dumps)
     val noise: Int = 0,                // discard: random wobble, makes a player unpredictable
     val oneMeldEarly: Boolean = false, // early in the round (deck still has 10+ cards) they lay down at most one meld
+    val smart: Boolean = false,        // super hardcore: remembers the table, estimates hands from public information, plans a hidden Tongits
 )
 
 /** The playstyle of each character (by name). Anyone not listed plays [BALANCED]. */
@@ -81,7 +82,7 @@ fun AiStyles.superHard(name: String): AiStyle {
         "Super Hardcore", s.fightAt + 2, s.challengeAt + 3,
         bluff = 0f, takeChance = 1f, meldChance = 1f, sapawChance = 1f,
         burnFirst = true, pointWeight = maxOf(s.pointWeight, 2),
-        synergyWeight = maxOf(s.synergyWeight, 6), caution = maxOf(s.caution, 6), noise = 0, oneMeldEarly = true,
+        synergyWeight = maxOf(s.synergyWeight, 6), caution = maxOf(s.caution, 6), noise = 0, oneMeldEarly = true, smart = true,
     )
 }
 
@@ -91,11 +92,11 @@ fun AiStyles.superHard(name: String): AiStyle {
  */
 object TongitsAi {
 
-    fun chooseAction(engine: TongitsEngine, index: Int, style: AiStyle = AiStyles.BALANCED): Action {
+    fun chooseAction(engine: TongitsEngine, index: Int, style: AiStyle = AiStyles.BALANCED, memory: TableMemory? = null): Action {
         val me = engine.players[index]
         return when (engine.phase) {
-            Phase.DRAW -> chooseDraw(engine, me, style)
-            Phase.ACT -> chooseAct(engine, me, index, style)
+            Phase.DRAW -> chooseDraw(engine, me, style, memory)
+            Phase.ACT -> if (style.smart && memory != null) chooseActSmart(engine, me, index, style, memory) else chooseAct(engine, me, index, style)
             Phase.GAME_OVER -> error("Game is over")
         }
     }
@@ -105,8 +106,10 @@ object TongitsAi {
      * cards left probably has a heavy hand, so a heavy hand of our own can still win. Challenge when our points are at or
      * below the fixed nerve limit OR below what we guess the caller holds (guess scaled by this player's nerve).
      */
-    fun wantsToChallenge(me: PlayerState, style: AiStyle = AiStyles.BALANCED, caller: PlayerState? = null): Boolean {
+    fun wantsToChallenge(me: PlayerState, style: AiStyle = AiStyles.BALANCED, caller: PlayerState? = null, callerEstimate: Int? = null): Boolean {
         val mine = me.handPoints()
+        // Super hardcore: accept only when our hand beats a fair guess at theirs (public information only), or is just very light.
+        if (style.smart && callerEstimate != null) return mine <= maxOf(callerEstimate, 3)
         if (mine <= style.challengeAt) return true
         if (caller == null) return false
         val nerve = (style.challengeAt / 14f).coerceIn(0.6f, 1.4f)
@@ -116,17 +119,22 @@ object TongitsAi {
 
     private fun roll(chance: Float) = chance >= 1f || Random.nextFloat() < chance
 
-    private fun chooseDraw(engine: TongitsEngine, me: PlayerState, style: AiStyle): Action {
+    private fun chooseDraw(engine: TongitsEngine, me: PlayerState, style: AiStyle, memory: TableMemory?): Action {
         if (me.canFight) {   // needs a meld on the table and not sapawed
             val v = me.handPoints()
             // We can't see their hands, only how many cards they hold: only fight when ours looks lighter than theirs (5 points a card).
-            val theirs = engine.players.filter { it !== me }.minOf { it.hand.size * 5 }
+            val rivals = engine.players.filter { it !== me }
+            val theirs = if (style.smart && memory != null) rivals.minOf { memory.estimateHandPoints(engine, me, it) } - 1
+            else rivals.minOf { it.hand.size * 5 }
             if (v < theirs && (v <= style.fightAt || (v <= style.fightAt + 6 && style.bluff > 0f && roll(style.bluff)))) return Action.CallFight
         }
         val top = engine.topDiscard
         if (top != null && roll(style.takeChance)) {
+            // Super hardcore never breaks a combo it already holds to take a card.
+            val locked: Set<Card> = if (style.smart) bestMelds(me.hand).flatten().toHashSet() else emptySet()
+            val source = me.hand.filter { it !in locked }
             for (k in 2..3) {
-                val using = me.hand.combinations(k).firstOrNull { Meld.isValid(it + top) }
+                val using = source.combinations(k).firstOrNull { Meld.isValid(it + top) }
                 if (using != null) return Action.TakeDiscard(using)
             }
         }
@@ -162,6 +170,56 @@ object TongitsAi {
         val card = pool.maxByOrNull { c ->
             c.points * style.pointWeight - style.synergyWeight * synergy(c, me.hand) - style.caution * danger(c, others) +
                 (if (style.noise > 0) Random.nextInt(-style.noise, style.noise + 1) else 0)
+        }!!
+        return Action.Discard(card)
+    }
+
+    /**
+     * Super hardcore turn. It keeps combos hidden in its hand (a hand made only of combos is Tongits, laid down or not), lays
+     * down just one meld to be allowed to fight, and only drops that meld early if the deck is running low. Cards are thrown
+     * by what the table has shown: the safest card first, never one a rival is probably waiting for.
+     */
+    private fun chooseActSmart(engine: TongitsEngine, me: PlayerState, index: Int, style: AiStyle, memory: TableMemory): Action {
+        val combos = bestMelds(me.hand)
+        val inCombos = combos.flatten().toHashSet()
+        val loose = me.hand.filter { it !in inCombos }
+        val layable = combos.filter { Meld.isValid(it) }
+        val hasTable = me.melds.isNotEmpty()
+
+        // Everything left is a combo: laying one down (or throwing a spare card) finishes with Tongits.
+        if (loose.isEmpty()) {
+            if (layable.isNotEmpty()) return Action.MeldCards(layable.first())
+            val finisher = me.hand.firstOrNull { c -> !engine.mustSapaw(c) && deadwoodPoints(me.hand - c) == 0 }
+            if (finisher != null) return Action.Discard(finisher)
+        }
+
+        // Planned surprise Tongits: with a meld already on the table the others stay hidden; without one, hold two or more
+        // while the hand is close to done and the deck is not low.
+        val hold = layable.isNotEmpty() && (hasTable || (combos.size >= 2 && loose.size <= 3 && engine.stock.size >= 8))
+        if (layable.isNotEmpty() && !hold) {
+            return Action.MeldCards(layable.maxByOrNull { m -> m.sumOf { it.points } }!!)
+        }
+
+        // Sapaw only with loose cards, so a hidden combo is never broken up.
+        val canDump = loose.filter { !engine.mustSapaw(it) }
+        if (canDump.isEmpty() || roll(style.sapawChance)) {
+            val seats = engine.players.indices.toList()
+            val order = if (style.burnFirst) seats.filter { it != index } + index else listOf(index) + seats.filter { it != index }
+            for (card in loose) {
+                for (p in order) {
+                    for ((i, meld) in engine.players[p].melds.withIndex()) {
+                        if (meld.canSapaw(card)) return Action.Sapaw(card, p, i)
+                    }
+                }
+            }
+        }
+
+        val others = engine.players.withIndex().filter { it.index != index }.flatMap { (_, pl) -> pl.melds.flatMap { it.cards } }
+        val pool = canDump.filter { !it.isJoker }.ifEmpty { canDump }
+            .ifEmpty { me.hand.filter { !engine.mustSapaw(it) } }.ifEmpty { me.hand }
+        val card = pool.maxByOrNull { c ->
+            c.points * style.pointWeight - style.synergyWeight * synergy(c, me.hand) -
+                style.caution * (danger(c, others) + memory.dangerOf(c, engine, index))
         }!!
         return Action.Discard(card)
     }

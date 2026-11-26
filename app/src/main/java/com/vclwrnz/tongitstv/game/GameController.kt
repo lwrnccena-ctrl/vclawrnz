@@ -40,6 +40,8 @@ class GameController(
     /** Playstyle of each seat (the table sets this from the opponent characters). */
     private val styleOf: (Int) -> AiStyle = { AiStyles.BALANCED },
 ) {
+    /** What the table has shown so far this round (public information only), for the smart AI. */
+    private val memory = TableMemory()
     private var events = Channel<GameEvent>(Channel.UNLIMITED)
     private var pending = AtomicInteger(0)
     private var humanChallenge = false
@@ -50,12 +52,17 @@ class GameController(
         // fightResponder cannot suspend, so the human's answer is collected
         // before an AI's CallFight is applied (see runAiTurn).
         engine.fightResponder = { p ->
-            if (engine.players.indexOf(p) == humanIndex) humanChallenge
-            else TongitsAi.wantsToChallenge(
-                p, styleOf(engine.players.indexOf(p)),
-                // Only a fight called by YOU uses the card-count guess; when an AI fights, the old fixed limit (max 20) applies.
-                caller = if (engine.current == humanIndex) engine.currentPlayer else null,
-            )
+            val seat = engine.players.indexOf(p)
+            if (seat == humanIndex) humanChallenge
+            else {
+                val st = styleOf(seat)
+                TongitsAi.wantsToChallenge(
+                    p, st,
+                    // Only a fight called by YOU uses the card-count guess (the smart AI uses it for any caller); otherwise the old fixed limit applies.
+                    caller = if (engine.current == humanIndex || st.smart) engine.currentPlayer else null,
+                    callerEstimate = if (st.smart) memory.estimateCallerPoints(engine, p, engine.currentPlayer) else null,
+                )
+            }
         }
     }
 
@@ -65,7 +72,8 @@ class GameController(
         val ch = Channel<GameEvent>(Channel.UNLIMITED)
         val pend = AtomicInteger(0)
         events = ch; pending = pend
-        engine.listener = { pend.incrementAndGet(); ch.trySend(it) }
+        memory.reset()
+        engine.listener = { memory.observe(it); pend.incrementAndGet(); ch.trySend(it) }
         pump = scope.launch {
             for (e in ch) {
                 try { dispatch(e) } finally { pend.decrementAndGet() }
@@ -95,7 +103,7 @@ class GameController(
     private suspend fun runAiTurn(i: Int) {
         delay(thinkMs)
         while (engine.phase != Phase.GAME_OVER && engine.current == i) {
-            val action = TongitsAi.chooseAction(engine, i, styleOf(i))
+            val action = TongitsAi.chooseAction(engine, i, styleOf(i), memory)
             if (action is Action.CallFight) {
                 // No meld and no secret meld: nothing to challenge with, so you fold without being asked.
                 humanChallenge = engine.players[humanIndex].canChallenge && ui.askChallenge(i)
