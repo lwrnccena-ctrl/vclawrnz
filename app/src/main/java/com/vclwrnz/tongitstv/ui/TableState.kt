@@ -703,9 +703,10 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         for (p in 0..2) {
             val hand = state.handOf(p).map { it.card }
             val laid = state.melds[p].flatMap { it.cards }
-            state.aceCount[p] = (hand + laid).count { it.rank == Rank.ACE }
-            state.kingCount[p] = (hand + laid).count { it.rank == Rank.KING }
-            state.quadCount[p] = hand.filter { !it.isJoker }.groupBy { it.rank }.count { it.value.size == 4 }
+            // A bonus switched off in the settings page counts nothing and pays nothing.
+            state.aceCount[p] = if (GameSettings.aceBonus) (hand + laid).count { it.rank == Rank.ACE } else 0
+            state.kingCount[p] = if (GameSettings.kingBonus) (hand + laid).count { it.rank == Rank.KING } else 0
+            state.quadCount[p] = if (GameSettings.quadBonus) hand.filter { !it.isJoker }.groupBy { it.rank }.count { it.value.size == 4 } else 0
         }
         val aceTotal = state.aceCount.sum()
         val kingTotal = state.kingCount.sum()
@@ -856,7 +857,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     /** Sapaw is mandatory for the card you dump: if the card you picked to discard fits a meld, refuse. */
     private fun selectMandatorySapaw(): Boolean {
         val c = state.selected.singleOrNull() ?: return false
-        if (players.any { pl -> pl.melds.any { it.canSapaw(c) } }) {
+        if (GameSettings.mandatorySapaw && players.any { pl -> pl.melds.any { it.canSapaw(c) } }) {
             flash("That card fits a meld - sapaw it instead of discarding")
             return true   // the card stays selected, so SAPAW works right away
         }

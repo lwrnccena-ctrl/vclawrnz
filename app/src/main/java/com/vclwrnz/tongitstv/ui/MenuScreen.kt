@@ -131,18 +131,20 @@ internal const val SLIDE_DIST = 2500f
  * tiles, OK picks one. Only [active] while it is the page being shown.
  */
 @Composable
-internal fun ModePicker(active: Boolean, slide: () -> Float, focusMode: GameMode, onPick: (GameMode) -> Unit) {
+internal fun ModePicker(
+    active: Boolean, slide: () -> Float, focus: Int, settingsOpen: Boolean, onSettings: () -> Unit, onPick: (GameMode) -> Unit,
+) {
     val density = LocalDensity.current.density
-    val ctx = LocalContext.current
     val classicFocus = remember { FocusRequester() }
     val jokerFocus = remember { FocusRequester() }
-    var voiceOn by remember { mutableStateOf(Speech.enabled) }
+    val settingsFocus = remember { FocusRequester() }
+    val hintAlpha by animateFloatAsState(if (settingsOpen) 0f else 1f, tween(200), label = "hintAlpha")
     val clock = rememberInfiniteTransition(label = "menu").animateFloat(
         0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing)), label = "clock",
     )
     LaunchedEffect(active) {
         if (active) {
-            val target = if (focusMode == GameMode.JOKER_SAGA) jokerFocus else classicFocus
+            val target = when (focus) { 1 -> jokerFocus; 2 -> settingsFocus; else -> classicFocus }
             repeat(10) { try { target.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) } }
         }
     }
@@ -188,39 +190,35 @@ internal fun ModePicker(active: Boolean, slide: () -> Float, focusMode: GameMode
             }
         }
       }
-      // The speech button and the hint stay where they are and just fade out.
+      // The settings button and the hint stay where they are and just fade out.
       Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - slide() }) {
-        SpeechToggle(voiceOn) {
-            voiceOn = !voiceOn
-            Speech.enabled = voiceOn
-            if (!voiceOn) Speech.stop()
-            ctx.getSharedPreferences("tongits", android.content.Context.MODE_PRIVATE).edit().putBoolean("voice", voiceOn).apply()
-        }
+        SettingsButton(settingsFocus, onSettings)
         // The hint sits in your bar, like on the bet selection.
-        Box(at(1000f, 1020f, 830f, 40f), contentAlignment = Alignment.CenterEnd) {
+        Box(at(1000f, 1020f, 830f, 40f).graphicsLayer { alpha = hintAlpha }, contentAlignment = Alignment.CenterEnd) {
             Txt("D-pad or swipe: choose  ·  OK: play  ·  Back: exit", 24f, Cream, FontWeight.Medium)
         }
       }
     }
 }
 
-/** Top-right button on the main page: turns the opponents' spoken voices on or off (saved). */
+/** Top-right button on the main page: opens the settings page. */
 @Composable
-private fun SpeechToggle(on: Boolean, onToggle: () -> Unit) {
+private fun SettingsButton(focusRequester: FocusRequester, onOpen: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(16.dp)
     Box(at(1450f, 34f, 410f, 80f)) {
-        Box(at(0f, 8f, 410f, 72f).clip(shape).background(if (on) MenuGoldDk else MenuGoldDk2))   // the button's edge
+        Box(at(0f, 8f, 410f, 72f).clip(shape).background(MenuGoldDk))   // the button's edge
         Box(
             Modifier.size(410.dp, 72.dp)
-                .clip(shape).background(if (on) Gold else Color(0xFF1A0710))
+                .clip(shape).background(Gold)
                 .border(if (focused) 6.dp else 3.dp, if (focused) Color.White else Gold, shape)
+                .focusRequester(focusRequester)
                 .onFocusChanged { focused = it.isFocused }
-                .clickable { SoundFx.click(); onToggle() },
+                .clickable { SoundFx.click(); onOpen() },
             contentAlignment = Alignment.Center,
         ) {
-            Box(at(20f, 6f, 370f, 8f).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = if (on) 0.35f else 0.1f)))
-            Txt(if (on) "SPEECH: ON" else "SPEECH: OFF", 32f, if (on) Ink else Gold, FontWeight.Black, center = true)
+            Box(at(20f, 6f, 370f, 8f).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.35f)))
+            Txt("SETTINGS", 32f, Ink, FontWeight.Black, spacing = 3f, center = true)
         }
     }
 }

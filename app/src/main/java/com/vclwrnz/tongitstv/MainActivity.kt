@@ -12,6 +12,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.vclwrnz.tongitstv.audio.SoundFx
+import com.vclwrnz.tongitstv.game.GameSettings
 import com.vclwrnz.tongitstv.audio.Speech
 import com.vclwrnz.tongitstv.ui.TableScreen
 import com.vclwrnz.tongitstv.ui.TableViewModel
@@ -25,6 +26,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SoundFx.init(this)
+        GameSettings.load(this)
         Speech.enabled = getSharedPreferences("tongits", MODE_PRIVATE).getBoolean("voice", true)
         Speech.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

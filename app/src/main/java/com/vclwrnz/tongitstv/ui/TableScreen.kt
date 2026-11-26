@@ -110,7 +110,8 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     // slide out to the left and the bet selection slides in from the right (`slide` runs 0 -> 1).
     val atMenu = vm.mode == null && vm.pendingMode == null
     var chosen by remember { mutableStateOf(100) }   // opens on Las Vegas
-    var lastPick by remember { mutableStateOf(GameMode.CLASSIC) }
+    var menuFocus by remember { mutableStateOf(0) }   // where D-pad focus lands on the main page: 0 Classic, 1 Joker Saga, 2 Settings
+    var settingsOpen by remember { mutableStateOf(false) }
     val reveal = remember { Animatable(if (vm.mode != null && vm.pendingMode == null) 1f else 0f) }
     val t: () -> Float = remember { { reveal.value } }
     val slide = remember { Animatable(if (atMenu) 0f else 1f) }
@@ -132,6 +133,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     }
     val showSelection by remember { derivedStateOf { vm.pendingMode != null || reveal.value < 0.3f } }
     BackHandler(enabled = true) { onQuit() }
+    BackHandler(enabled = settingsOpen) { settingsOpen = false }
     BackHandler(enabled = s.showDumped) { s.showDumped = false }
     BackHandler(enabled = s.viewing) { s.viewing = false }
     BackHandler(enabled = s.showDeck) { s.showDeck = false }
@@ -217,14 +219,16 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
                 }
             }
             if (showMenu) ModePicker(
-                active = atMenu, slide = slideV, focusMode = lastPick,
-                onPick = { lastPick = it; vm.choosePending(it) },
+                active = atMenu && !settingsOpen, slide = slideV, focus = menuFocus, settingsOpen = settingsOpen,
+                onSettings = { menuFocus = 2; settingsOpen = true },
+                onPick = { menuFocus = if (it == GameMode.JOKER_SAGA) 1 else 0; vm.choosePending(it) },
             )
             if (showSelection) BetSelection(
                 chosen = chosen, balance = vm.balance(), active = betting, t = t, slide = slideV,
                 onChoose = { chosen = it },
                 onPlay = { val m = vm.pendingMode; if (m != null) vm.startMode(m, emptyList(), chosen, deal = false) },
             )
+            SettingsScreen(open = settingsOpen && atMenu)
             for (f in s.fx.toList()) key(f.id) { FxView(f, s) }
             Banner(s)
             for (b in s.chipFlights.toList()) key(b.id) { ChipFlight(s, b) }
@@ -1794,7 +1798,16 @@ private fun ResultOverlay(vm: TableViewModel) {
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Txt("Paid by each opponent per card kept (hand or melds): Ace ${s.aceValue} · King ${s.kingValue}  |  Four of a kind kept in hand: ${s.quadValue}  |  Losing a fight: ${s.fightPenalty} to the winner", 20f, Cream)
+                val perCard = listOfNotNull(
+                    if (GameSettings.aceBonus) "Ace ${s.aceValue}" else null,
+                    if (GameSettings.kingBonus) "King ${s.kingValue}" else null,
+                ).joinToString(" · ")
+                val paidLine = listOfNotNull(
+                    if (perCard.isNotEmpty()) "Paid by each opponent per card kept (hand or melds): $perCard" else null,
+                    if (GameSettings.quadBonus) "Four of a kind kept in hand: ${s.quadValue}" else null,
+                    "Losing a fight: ${s.fightPenalty} to the winner",
+                ).joinToString("  |  ")
+                Txt(paidLine, 20f, Cream)
                 Spacer(Modifier.height(14.dp))
                 val won = s.delta >= 0
                 Txt(

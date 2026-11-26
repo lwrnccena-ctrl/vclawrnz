@@ -56,3 +56,6 @@ Every character plays differently (AiStyles in TongitsAi.kt; the style is not sh
 - CHANGE TABLE (on the result screen, or in the table view after a round) seats two other opponents picked at random, with fresh balances and no hit streak. The Hitter's Pot carries on, and the next round is dealt straight away.
 - Bogsie is a grandmother (lola). Her lines are all Tagalog and gentle (bogsieLines in Characters.kt). Her picture is assets/avatars/bogsie.jpg.
 - After a round: VIEW hides the result so you can see the whole table with everyone's hand open. The Bet and Hitter's Pot panels are hidden, and the dumped cards (oldest to latest) and the remaining deck are fanned out in two rows in the middle of the table; the last card of each row (latest dump / next draw) is pink. Back / RESULTS returns to the result.
+
+## Settings
+- The SETTINGS button (main page, top right) opens a page of switches, saved between launches: Speech, Mandatory sapaw, Value of ace, Value of king, Value of 4 of a kind. D-pad up/down moves, OK switches, Back closes. Switching a value off means that bonus is neither counted nor paid at the end of a round; switching Mandatory sapaw off lets you (and the AI) discard a card that fits a meld.
