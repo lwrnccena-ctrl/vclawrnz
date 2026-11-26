@@ -78,3 +78,7 @@ Every character plays differently (AiStyles in TongitsAi.kt; the style is not sh
 ## Lean TV build
 - The TV build leaves out Google sign-in and cloud save (Firebase and the Google libraries are only in the phone build), so it is smaller and starts faster on a TV box. Its progress saves on the box. The phone build keeps the Google account row.
 - The real code is in `app/src/mobile/.../game/CloudSave.kt`; the TV build uses the empty stand-in in `app/src/tv/.../game/CloudSave.kt`.
+
+## Speed and size
+- Baseline profile (`app/src/main/baseline-prof.txt`): Android compiles the game's code at install, so it opens faster and has no first-run stutter on weak TV boxes. If a build ever fails at `compileReleaseArtProfile`, delete that file.
+- The 7 biggest sound clips are OGG (about 4 MB smaller); the short effects stay WAV so they play instantly.

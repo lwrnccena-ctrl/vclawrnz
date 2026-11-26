@@ -1,0 +1,3 @@
+# Baseline profile: tells Android to compile the whole game's code ahead of time, so it starts quickly and has no first-run stutter.
+Lcom/vclwrnz/tongitstv/**;
+HSPLcom/vclwrnz/tongitstv/**;->**(**)**

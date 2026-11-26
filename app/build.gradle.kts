@@ -15,8 +15,8 @@ android {
         applicationId = "com.vclwrnz.tongitstv"
         minSdk = 24
         targetSdk = 34
-        versionCode = 60
-        versionName = "6.0"
+        versionCode = 61
+        versionName = "6.1"
     }
 
     // 1. Differentiate Mobile vs. Lightweight Android TV
@@ -105,6 +105,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.3")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("androidx.profileinstaller:profileinstaller:1.3.1")   // installs the baseline profile
     // Google sign-in and cloud save are in the phone build only; the TV build stays lean without them.
     "mobileImplementation"(platform("com.google.firebase:firebase-bom:33.1.2"))
     "mobileImplementation"("com.google.firebase:firebase-auth")        // sign in with Google
