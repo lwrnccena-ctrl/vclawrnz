@@ -90,8 +90,8 @@ internal fun SettingsScreen(open: Boolean) {
                 SettingRow(
                     "Google account",
                     CloudSave.message ?: when {
-                        !CloudSave.available -> "Not set up yet: add your Play Games app ID (see the README)"
-                        CloudSave.signedIn -> "Your progress saves to your Google account and loads when you sign in"
+                        !CloudSave.available -> "Not set up yet: add google-services.json from Firebase (see the README)"
+                        CloudSave.signedIn -> "Saving to ${CloudSave.account ?: "your Google account"}: loads when you sign in"
                         else -> "Sign in to save your progress and load it on any device"
                     },
                     CloudSave.signedIn, at(60f, 652f, 1180f, 94f), null, pillText = if (CloudSave.signedIn) "LINKED" else "SIGN IN",
