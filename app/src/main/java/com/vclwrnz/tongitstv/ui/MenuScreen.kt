@@ -146,11 +146,9 @@ internal fun ModePicker(active: Boolean, slide: () -> Float, focusMode: GameMode
             repeat(10) { try { target.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) } }
         }
     }
-    Box(
-        Modifier.fillMaxSize()
-            .graphicsLayer { translationX = -slide() * SLIDE_DIST * density }
-            .focusProperties { canFocus = active },
-    ) {
+    Box(Modifier.fillMaxSize().focusProperties { canFocus = active }) {
+      // The cards and the tiles slide out to the left.
+      Box(Modifier.fillMaxSize().graphicsLayer { translationX = -slide() * SLIDE_DIST * density }) {
         // A few cards spread over the red band (never over the bars); each fades in and out on its own. The tiles lie on top.
         ScatterCard(clock, 55f, 285f, -14f, 2, 0.00f, Card(Rank.KING, Suit.DIAMONDS))
         ScatterCard(clock, 105f, 520f, 10f, 3, 0.35f, Card(Rank.SEVEN, Suit.CLUBS))
@@ -189,6 +187,9 @@ internal fun ModePicker(active: Boolean, slide: () -> Float, focusMode: GameMode
                 )
             }
         }
+      }
+      // The speech button and the hint stay where they are and just fade out.
+      Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - slide() }) {
         SpeechToggle(voiceOn) {
             voiceOn = !voiceOn
             Speech.enabled = voiceOn
@@ -199,6 +200,7 @@ internal fun ModePicker(active: Boolean, slide: () -> Float, focusMode: GameMode
         Box(at(1000f, 1020f, 830f, 40f), contentAlignment = Alignment.CenterEnd) {
             Txt("D-pad or swipe: choose  ·  OK: play  ·  Back: exit", 24f, Cream, FontWeight.Medium)
         }
+      }
     }
 }
 
