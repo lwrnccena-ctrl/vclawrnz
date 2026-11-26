@@ -18,6 +18,7 @@ class AiStyle(
     val caution: Int = 0,              // discard: how much cards close to the opponents' melds are kept back (safer dumps)
     val noise: Int = 0,                // discard: random wobble, makes a player unpredictable
     val oneMeldEarly: Boolean = false, // early in the round (deck still has 10+ cards) they lay down at most one meld
+    val fightNoMeld: Boolean = false,  // hard tables and up: fight at once, however early, when no rival has a meld on the table
     val smart: Boolean = false,        // super hardcore: remembers the table, estimates hands from public information, plans a hidden Tongits
 )
 
@@ -58,7 +59,7 @@ object AiStyles {
             s.label, s.fightAt, s.challengeAt,
             bluff = 0f, takeChance = 1f, meldChance = 1f, sapawChance = 1f,
             burnFirst = s.burnFirst, pointWeight = s.pointWeight,
-            synergyWeight = maxOf(s.synergyWeight, 5), caution = maxOf(s.caution, 4), noise = 0,
+            synergyWeight = maxOf(s.synergyWeight, 5), caution = maxOf(s.caution, 4), noise = 0, fightNoMeld = true,
         )
     }
 }
@@ -74,7 +75,7 @@ fun AiStyles.veryHard(name: String): AiStyle {
         "Very Hard", s.fightAt + 1, s.challengeAt + 2,
         bluff = 0f, takeChance = 1f, meldChance = 0.75f, sapawChance = 1f,
         burnFirst = true, pointWeight = maxOf(s.pointWeight, 2),
-        synergyWeight = maxOf(s.synergyWeight, 6), caution = maxOf(s.caution, 5), noise = 0, oneMeldEarly = true,
+        synergyWeight = maxOf(s.synergyWeight, 6), caution = maxOf(s.caution, 5), noise = 0, oneMeldEarly = true, fightNoMeld = true,
     )
 }
 
@@ -89,7 +90,7 @@ fun AiStyles.superHard(name: String): AiStyle {
         "Super Hardcore", s.fightAt + 2, s.challengeAt + 3,
         bluff = 0f, takeChance = 1f, meldChance = 1f, sapawChance = 1f,
         burnFirst = true, pointWeight = maxOf(s.pointWeight, 2),
-        synergyWeight = maxOf(s.synergyWeight, 6), caution = maxOf(s.caution, 6), noise = 0, oneMeldEarly = true, smart = true,
+        synergyWeight = maxOf(s.synergyWeight, 6), caution = maxOf(s.caution, 6), noise = 0, oneMeldEarly = true, smart = true, fightNoMeld = true,
     )
 }
 
@@ -131,6 +132,8 @@ object TongitsAi {
             val v = me.handPoints()
             // We can't see their hands, only how many cards they hold: only fight when ours looks lighter than theirs (5 points a card).
             val rivals = engine.players.filter { it !== me }
+            // Nobody else has a meld on the table: they can't accept (barring a secret meld), so the fight wins the round.
+            if (style.fightNoMeld && rivals.all { it.melds.isEmpty() }) return Action.CallFight
             val theirs = if (style.smart && memory != null) rivals.minOf { memory.estimateHandPoints(engine, me, it) } - 1
             else rivals.minOf { it.hand.size * 5 }
             if (v < theirs && (v <= style.fightAt || (v <= style.fightAt + 6 && style.bluff > 0f && roll(style.bluff)))) return Action.CallFight
@@ -153,7 +156,8 @@ object TongitsAi {
         val best = (3..4).flatMap { k -> me.hand.combinations(k).filter { Meld.isValid(it) }.toList() }
             .maxByOrNull { m -> m.sumOf { it.points } }
         val holdBack = style.oneMeldEarly && me.melds.isNotEmpty() && engine.stock.size >= 10   // super hardcore: one meld only, early on
-        if (best != null && !holdBack && roll(style.meldChance)) return Action.MeldCards(best)
+        val rushFirst = style.fightNoMeld && me.melds.isEmpty() && engine.players.withIndex().none { (i, p) -> i != index && p.melds.isNotEmpty() }
+        if (best != null && !holdBack && (rushFirst || roll(style.meldChance))) return Action.MeldCards(best)
 
         // 2. Sapaw onto an exposed meld. A card that fits a meld cannot be dumped, so if nothing else
         //    is dumpable the sapaw is forced, whatever the player's taste.
@@ -202,7 +206,8 @@ object TongitsAi {
 
         // Planned surprise Tongits: with a meld already on the table the others stay hidden; without one, hold two or more
         // while the hand is close to done and the deck is not low.
-        val hold = layable.isNotEmpty() && (hasTable || (combos.size >= 2 && loose.size <= 3 && engine.stock.size >= 8))
+        val rushFirst = style.fightNoMeld && !hasTable && engine.players.withIndex().none { (i, p) -> i != index && p.melds.isNotEmpty() }
+        val hold = layable.isNotEmpty() && !rushFirst && (hasTable || (combos.size >= 2 && loose.size <= 3 && engine.stock.size >= 8))
         if (layable.isNotEmpty() && !hold) {
             return Action.MeldCards(layable.maxByOrNull { m -> m.sumOf { it.points } }!!)
         }
