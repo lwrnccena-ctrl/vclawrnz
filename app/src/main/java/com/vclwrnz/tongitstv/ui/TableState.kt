@@ -44,8 +44,8 @@ const val HARD_FROM = 10000
 const val SUPER_HARD_FROM = 1000000
 /** The 500,000 bet (China, Great Wall): very hard tables, sharper than hard and one step below super hardcore (AiStyles.veryHard). It needs a balance of 5,000,000. */
 const val VERY_HARD_FROM = 500000
-/** The 100,000,000 bet (Korea, N Seoul Tower): supreme hardcore tables, a step above super hardcore (AiStyles.supreme). It needs a balance of 1,000,000,000. */
-const val SUPREME_FROM = 100000000
+/** The 50,000,000 bet (Korea, N Seoul Tower): supreme hardcore tables, a step above super hardcore (AiStyles.supreme). It needs a balance of 500,000,000. */
+const val SUPREME_FROM = 50000000
 /** After this many rounds played (counted across launches) the on-screen hint texts disappear for good. */
 const val HINT_ROUNDS = 10
 /** Burned (no meld when the deck ran out): you pay the round winner this many times the stake. */
@@ -56,7 +56,7 @@ fun isHardBet(stake: Int): Boolean = stake >= HARD_FROM
 fun isSuperHard(stake: Int): Boolean = stake >= SUPER_HARD_FROM
 fun isSupreme(stake: Int): Boolean = stake >= SUPREME_FROM
 
-/** Chip maths that never wraps past Int.MAX_VALUE (the 100,000,000 bet works with billions) and never goes below 0. */
+/** Chip maths that never wraps past Int.MAX_VALUE (the 50,000,000 bet works with big balances) and never goes below 0. */
 internal fun satAdd(a: Int, b: Int): Int = (a.toLong() + b.toLong()).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
 fun isVeryHard(stake: Int): Boolean = stake in VERY_HARD_FROM until SUPER_HARD_FROM
 fun hardRoster(): List<Persona> = ROSTER.filter { it.name in HARD_NAMES }
@@ -71,7 +71,7 @@ fun tableRoster(stake: Int): List<Persona> = when {
  * The bet follows your balance automatically: every player puts the stake into the bet and into the Hitter's Pot each
  * round. Each pair is (balance needed, stake). Add rows here for higher tables.
  */
-val STAKE_TIERS = listOf(0 to 100, 5000 to 200, 10000 to 1000, 50000 to 5000, 100000 to 10000, 1000000 to 100000, 5000000 to 500000, 50000000 to 1000000, 1000000000 to 100000000)
+val STAKE_TIERS = listOf(0 to 100, 5000 to 200, 10000 to 1000, 50000 to 5000, 100000 to 10000, 1000000 to 100000, 5000000 to 500000, 50000000 to 1000000, 500000000 to 50000000)
 fun stakeFor(balance: Int): Int = STAKE_TIERS.last { balance >= it.first }.second
 /** The balance you need to sit at a bet (STAKE_TIERS). */
 fun needFor(stake: Int): Int = STAKE_TIERS.firstOrNull { it.second == stake }?.first ?: Int.MAX_VALUE

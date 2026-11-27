@@ -326,7 +326,7 @@ private fun BetSelection(
                 })
                 Txt(spot.country, 34f, Gold, FontWeight.Black, spacing = 4f, modifier = at(70f, 44f, 900f))
                 Txt(spot.place, 64f, Cream, FontWeight.Black, modifier = at(70f, 90f, 1000f))
-                Txt(fmt(chosen), if (chosen >= 100000000) 150f else 190f, Gold, FontWeight.Black, modifier = at(70f, if (chosen >= 100000000) 192f else 168f, 1500f))
+                Txt(fmt(chosen), if (chosen >= 50000000) 150f else 190f, Gold, FontWeight.Black, modifier = at(70f, if (chosen >= 50000000) 192f else 168f, 1500f))
                 Txt("Winner takes ${fmt(chosen * 3)}", 48f, Cream, FontWeight.Bold, modifier = at(70f, 418f, 1000f))
                 Txt("Each player pays ${fmt(chosen + chosen / 2)}", 34f, Cream, FontWeight.Medium, modifier = at(70f, 486f, 1000f))
                 if (locked) Txt("Locked: needs ${fmt(need)}", 30f, Color(0xFFE57373), FontWeight.Black, modifier = at(70f, 540f, 1000f))
@@ -529,7 +529,7 @@ private fun TableLight(overlay: Boolean) {
 /** The three shades of the table's middle band (dark edges, bright centre). */
 internal class BetPalette(val dark: Color, val mid: Color, val bright: Color)
 
-/** One colour per bet: 100 red, 200 blue, 1,000 purple, 5,000 orange, 10,000 teal, 100,000 pink, 500,000 jade green, 1,000,000 gold, 100,000,000 platinum silver. */
+/** One colour per bet: 100 red, 200 blue, 1,000 purple, 5,000 orange, 10,000 teal, 100,000 pink, 500,000 jade green, 1,000,000 gold, 50,000,000 platinum silver. */
 internal fun betPalette(stake: Int): BetPalette = when (stake) {
     200 -> BetPalette(Color(0xFF04122E), Color(0xFF0B2E78), Color(0xFF1F6FE0))
     1000 -> BetPalette(Color(0xFF1A0630), Color(0xFF4A0F80), Color(0xFF8E2FD6))
@@ -538,7 +538,7 @@ internal fun betPalette(stake: Int): BetPalette = when (stake) {
     100000 -> BetPalette(Color(0xFF2E0620), Color(0xFF800F55), Color(0xFFE0207F))
     500000 -> BetPalette(Color(0xFF04200E), Color(0xFF0E5A2C), Color(0xFF22B455))   // China: jade green
     1000000 -> BetPalette(Color(0xFF2A2004), Color(0xFF7A5E0B), Color(0xFFE6B422))
-    100000000 -> BetPalette(Color(0xFF0E1118), Color(0xFF3B4558), Color(0xFF8D9BB5))   // Korea: platinum silver
+    50000000 -> BetPalette(Color(0xFF0E1118), Color(0xFF3B4558), Color(0xFF8D9BB5))   // Korea: platinum silver
     else -> BetPalette(Color(0xFF2A0508), Color(0xFF6E0B15), Color(0xFFD2171F))   // 100
 }
 
@@ -1442,7 +1442,7 @@ private fun DrawScope.drawCountryEmblem(stake: Int) {
             drawEmblemStar(cx - u * .12f, cy - u * .12f, u * .13f, gold)
             for ((dx, dy) in listOf(.08f to -.2f, .16f to -.1f, .16f to .02f, .08f to .12f)) drawEmblemStar(cx + u * dx, cy + u * dy, u * .045f, gold)
         }
-        100000000 -> {                                                                  // Korea: the taegeuk, red over blue
+        50000000 -> {                                                                  // Korea: the taegeuk, red over blue
             drawArc(Color(0xFFCD2E3A), 180f, 180f, true, Offset(cx - u * .2f, cy - u * .2f), Size(u * .4f, u * .4f))
             drawArc(Color(0xFF0047A0), 0f, 180f, true, Offset(cx - u * .2f, cy - u * .2f), Size(u * .4f, u * .4f))
         }

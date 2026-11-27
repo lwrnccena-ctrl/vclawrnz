@@ -96,7 +96,7 @@ fun AiStyles.superHard(name: String): AiStyle {
 }
 
 /**
- * The 100,000,000 bet table (Korea): everything the super hardcore AI does, and more. It guesses a rival's hand more sharply (it learns from
+ * The 50,000,000 bet table (Korea): everything the super hardcore AI does, and more. It guesses a rival's hand more sharply (it learns from
  * what they throw), counts how many unseen cards could still complete a meld before it throws a card, and will break up a combo it holds
  * to take the top discard when that leaves it with less deadwood. It also fights a little earlier and keeps its throws the safest of all.
  */
