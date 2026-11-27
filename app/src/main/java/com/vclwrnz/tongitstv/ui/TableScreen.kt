@@ -77,6 +77,10 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import com.vclwrnz.tongitstv.game.GameSettings
 import kotlin.math.sin
 
 internal val Gold = Color(0xFFF2C14E)
@@ -313,7 +317,7 @@ private fun BetSelection(
     ) {
         // The banner: the bet's photo with its country, place, amount and what the winner takes.
         Box(at(60f, 272f, 1800f, 610f).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
-            Box(Modifier.fillMaxSize().shadow(28.dp, shape, clip = true)) {
+            Box(Modifier.fillMaxSize().shadow(if (GameSettings.lowGraphics) 8.dp else 28.dp, shape, clip = true)) {
                 SpotPhoto(spot.file, Modifier.fillMaxSize(), 44f)
                 Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xE0060C09), 0.4f to Color(0x8C060C09), 0.72f to Color.Transparent)))
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.12f), 0.3f to Color.Transparent)))
@@ -334,7 +338,7 @@ private fun BetSelection(
         val playShape = RoundedCornerShape(34.dp)
         Box(
             at(780f, 898f, 360f, 68f)
-                .shadow(18.dp, playShape, ambientColor = Gold, spotColor = Gold)
+                .then(if (GameSettings.lowGraphics) Modifier else Modifier.shadow(18.dp, playShape, ambientColor = Gold, spotColor = Gold))
                 .clip(playShape)
                 .background(if (locked) SolidColor(Color(0xFF6B5A3A)) else Brush.verticalGradient(listOf(Color(0xFFFFE08A), Gold, Color(0xFFD79D2C))))
                 .focusProperties { canFocus = false }
@@ -1144,7 +1148,7 @@ private fun FxView(f: Fx, s: TableState) {
         s.fx.remove(f)
     }
     // Per-particle random seeds: x position, birth time, rise speed, sway.
-    val seeds = remember { val r = kotlin.random.Random(f.id * 31 + 7); List(32) { floatArrayOf(r.nextFloat(), r.nextFloat(), r.nextFloat(), r.nextFloat()) } }
+    val seeds = remember { val r = kotlin.random.Random(f.id * 31 + 7); List(if (GameSettings.lowGraphics) 12 else 32) { floatArrayOf(r.nextFloat(), r.nextFloat(), r.nextFloat(), r.nextFloat()) } }
     if (t.value <= 0f) return
     val u0 = t.value
     Canvas(Modifier.requiredSize(1920.dp, 1080.dp).zIndex(160f)) {
@@ -1244,23 +1248,58 @@ private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -
     LaunchedEffect(slot.w) { w.animateTo(slot.w, tween(350)) }
     LaunchedEffect(slot.rot) { rot.animateTo(slot.rot, tween(300)) }
 
-    val ry by animateFloatAsState(if (sp.faceUp) 0f else 180f, tween(260), label = "flip")
+    val ryState = animateFloatAsState(if (sp.faceUp) 0f else 180f, tween(260), label = "flip")
+    val showFace by remember { derivedStateOf { ryState.value <= 90f } }   // recomposes only when the card passes edge-on, not on every frame of the flip
     var focused by remember { mutableStateOf(false) }
 
     Box(
         Modifier.zIndex(slot.z)
             .offset { val c = pos(); IntOffset((c.x * density).roundToInt(), (c.y * density).roundToInt()) }
-            .size(w.value.dp, (w.value * 1.4f).dp)
-            .graphicsLayer { rotationZ = rot.value; rotationY = ry; cameraDistance = 14f * density }
+            .animatedCardSize { w.value }
+            .graphicsLayer { rotationZ = rot.value; rotationY = ryState.value; cameraDistance = 14f * density }
             .then(if (onKey != null) Modifier.onPreviewKeyEvent(onKey) else Modifier)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
-        if (ry <= 90f) CardFace(sp.card, w.value, slot.tint && !plain, selected || focused, chow && !plain, slot.gray && !plain, standsAs, slot.pink && !plain, sapawed && !plain)
-        else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(w.value) }   // every card back keeps its white outline at the edge
+        // The face is built once at the slot's size and only scaled while the card resizes, so a resize never rebuilds its text.
+        Box(Modifier.scaledFromDesign(slot.w) { w.value }) {
+            if (showFace) CardFace(sp.card, slot.w, slot.tint && !plain, selected || focused, chow && !plain, slot.gray && !plain, standsAs, slot.pink && !plain, sapawed && !plain)
+            else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(slot.w) }   // every card back keeps its white outline at the edge
+        }
     }
 }
+
+/** Lays the card out at its CURRENT animated width. [width] is read in the layout step, so a resize never recomposes the card. */
+private fun Modifier.animatedCardSize(width: () -> Float): Modifier = this.layout { measurable, _ ->
+    val pw = (width() * density).roundToInt()
+    val ph = (width() * 1.4f * density).roundToInt()
+    val placeable = measurable.measure(Constraints.fixed(pw, ph))
+    layout(pw, ph) { placeable.place(0, 0) }
+}
+
+/** Builds its content once at [design] width and scales it to the current [width] in the draw step (no recomposition, no re-measuring text). */
+private fun Modifier.scaledFromDesign(design: Float, width: () -> Float): Modifier = this.layout { measurable, constraints ->
+    val dw = (design * density).roundToInt()
+    val dh = (design * 1.4f * density).roundToInt()
+    val placeable = measurable.measure(Constraints.fixed(dw, dh))
+    val lw = if (constraints.hasBoundedWidth) constraints.maxWidth else dw
+    val lh = if (constraints.hasBoundedHeight) constraints.maxHeight else dh
+    layout(lw, lh) {
+        placeable.placeWithLayer(0, 0) {
+            val k = width() / design
+            scaleX = k
+            scaleY = k
+            transformOrigin = TransformOrigin(0f, 0f)
+        }
+    }
+}
+
+/** High: the normal elevation shadow. Low: one dark rounded rectangle under the card, no blur, much lighter for a weak TV GPU. */
+private fun Modifier.cardShadow(elevation: Dp, shape: androidx.compose.ui.graphics.Shape, corner: Dp): Modifier =
+    if (GameSettings.lowGraphics) this.drawBehind {
+        drawRoundRect(Color(0x55000000), Offset(0f, elevation.toPx() * 0.4f), size, CornerRadius(corner.toPx()))
+    } else this.shadow(elevation, shape)
 
 @Composable
 internal fun CardFace(card: Card, w: Float, tint: Boolean, highlight: Boolean, chow: Boolean = false, gray: Boolean = false, standsAs: Card? = null, pink: Boolean = false, yellow: Boolean = false) {
@@ -1268,7 +1307,7 @@ internal fun CardFace(card: Card, w: Float, tint: Boolean, highlight: Boolean, c
     val ink = if (red) Color(0xFFB3261E) else Ink
     val shape = RoundedCornerShape((w * .09f).dp)
     Box(
-        Modifier.fillMaxSize().shadow(6.dp, shape).clip(shape)
+        Modifier.fillMaxSize().cardShadow(6.dp, shape, (w * .09f).dp).clip(shape)
             .background(if (yellow) Color(0xFFFFF59D) else if (pink) Color(0xFFF2A9F0) else if (chow) Color(0xFF9EDBFF) else if (tint) Color(0xFFBFE8B0) else if (gray) Color(0xFFD3D3D3) else Color(0xFFFBF7EE))
             .then(if (highlight) Modifier.border(4.dp, Gold, shape) else Modifier)
     ) {
@@ -1431,7 +1470,7 @@ private fun CardBack(w: Float, rimOn: () -> Boolean = { true }, rimColor: Color 
     val rimW = (w * .035f).coerceAtLeast(2f)
     val stake = LocalStake.current
     Box(
-        Modifier.fillMaxSize().shadow(4.dp, shape).clip(shape)
+        Modifier.fillMaxSize().cardShadow(4.dp, shape, (w * .09f).dp).clip(shape)
             .background(
                 Brush.linearGradient(
                     0f to Color(0xFFB3261E), 0.5f to Color(0xFFB3261E), 0.5f to Color(0xFF8C1A14), 1f to Color(0xFF8C1A14),

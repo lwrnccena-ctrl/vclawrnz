@@ -56,13 +56,13 @@ internal fun SettingsScreen(open: Boolean) {
     val shape = RoundedCornerShape(26.dp)
     // The TV build has no Google account row (no cloud save there), so its panel is the shorter one.
     val tv = BuildConfig.IS_TV
-    val panelH = if (tv) 670f else 780f
+    val panelH = if (tv) 778f else 886f
     Box(
         Modifier.fillMaxSize().graphicsLayer { alpha = fade }
             .background(Color(0xB0080206))
             .pointerInput(Unit) { detectTapGestures { } }   // taps don't reach the main page behind
     ) {
-        Box(at(310f, if (tv) 280f else 190f, 1300f, panelH)) {
+        Box(at(310f, if (tv) 150f else 98f, 1300f, panelH)) {
             Box(at(0f, 16f, 1300f, panelH).clip(shape).background(PanelEdge))
             Box(Modifier.size(1300.dp, panelH.dp).clip(shape).background(PanelBg).border(4.dp, Gold, shape)) {
                 Box(at(14f, 14f, 1272f, panelH - 28f).border(2.dp, Gold.copy(alpha = 0.3f), RoundedCornerShape(16.dp)))
@@ -91,6 +91,10 @@ internal fun SettingsScreen(open: Boolean) {
                     "Value of 4 of a kind", "Four of a kind kept in hand is paid by every opponent (the stake)", GameSettings.quadBonus,
                     at(60f, 544f, 1180f, 94f), null,
                 ) { GameSettings.updateQuadBonus(!GameSettings.quadBonus) }
+                SettingRow(
+                    "Graphics", "Low: lighter shadows and effects, smoother on a slow TV",
+                    !GameSettings.lowGraphics, at(60f, 652f, 1180f, 94f), null, pillText = if (GameSettings.lowGraphics) "LOW" else "HIGH",
+                ) { GameSettings.updateLowGraphics(!GameSettings.lowGraphics) }
                 if (!tv) SettingRow(
                     "Google account",
                     CloudSave.message ?: when {
@@ -98,7 +102,7 @@ internal fun SettingsScreen(open: Boolean) {
                         CloudSave.signedIn -> "Saving to ${CloudSave.account ?: "your Google account"}: loads when you sign in"
                         else -> "Sign in to save your progress and load it on any device"
                     },
-                    CloudSave.signedIn, at(60f, 652f, 1180f, 94f), null, pillText = if (CloudSave.signedIn) "LINKED" else "SIGN IN",
+                    CloudSave.signedIn, at(60f, 760f, 1180f, 94f), null, pillText = if (CloudSave.signedIn) "LINKED" else "SIGN IN",
                 ) { CloudSave.signIn() }
             }
         }

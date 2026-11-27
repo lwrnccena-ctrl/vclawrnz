@@ -22,6 +22,9 @@ object GameSettings {
     /** On: every four of a kind kept in hand is paid by each opponent. */
     var quadBonus by mutableStateOf(true)
         private set
+    /** Off = High graphics (every shadow and glow). On = Low graphics: lighter shadows and fewer particles, smoother on a weak TV. */
+    var lowGraphics by mutableStateOf(false)
+        private set
 
     fun load(ctx: Context) {
         val p = ctx.getSharedPreferences("tongits", Context.MODE_PRIVATE)
@@ -30,10 +33,12 @@ object GameSettings {
         aceBonus = p.getBoolean("set_ace", true)
         kingBonus = p.getBoolean("set_king", true)
         quadBonus = p.getBoolean("set_quad", true)
+        lowGraphics = p.getBoolean("set_low_gfx", false)
     }
 
     fun updateMandatorySapaw(v: Boolean) { mandatorySapaw = v; prefs?.edit()?.putBoolean("set_sapaw", v)?.apply() }
     fun updateAceBonus(v: Boolean) { aceBonus = v; prefs?.edit()?.putBoolean("set_ace", v)?.apply() }
     fun updateKingBonus(v: Boolean) { kingBonus = v; prefs?.edit()?.putBoolean("set_king", v)?.apply() }
     fun updateQuadBonus(v: Boolean) { quadBonus = v; prefs?.edit()?.putBoolean("set_quad", v)?.apply() }
+    fun updateLowGraphics(v: Boolean) { lowGraphics = v; prefs?.edit()?.putBoolean("set_low_gfx", v)?.apply() }
 }
