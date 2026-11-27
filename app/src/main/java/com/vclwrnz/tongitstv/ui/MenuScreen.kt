@@ -302,7 +302,7 @@ internal val SPOTS = mapOf(
     100000 to Spot("ITALY", "Colosseum", "italy"),
     500000 to Spot("CHINA", "Great Wall of China", "china"),
     1000000 to Spot("PHILIPPINES", "Monte Maria", "philippines"),
-    50000000 to Spot("KOREA", "N Seoul Tower", "korea"),
+    50000000 to Spot("KOREA", "Seoul Tower", "korea"),
 )
 
 private val spotCache = HashMap<String, androidx.compose.ui.graphics.ImageBitmap?>()
