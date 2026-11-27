@@ -20,6 +20,7 @@ class AiStyle(
     val oneMeldEarly: Boolean = false, // early in the round (deck still has 10+ cards) they lay down at most one meld
     val fightNoMeld: Boolean = false,  // hard tables and up: fight at once, however early, when no rival has a meld on the table
     val smart: Boolean = false,        // super hardcore: remembers the table, estimates hands from public information, plans a hidden Tongits
+    val supreme: Boolean = false,      // supreme hardcore (on top of smart): sharper hand guesses, counts outs when it throws, breaks a combo to take a card when that leaves less deadwood
 )
 
 /** The playstyle of each character (by name). Anyone not listed plays [BALANCED]. */
@@ -95,6 +96,21 @@ fun AiStyles.superHard(name: String): AiStyle {
 }
 
 /**
+ * The 100,000,000 bet table (Korea): everything the super hardcore AI does, and more. It guesses a rival's hand more sharply (it learns from
+ * what they throw), counts how many unseen cards could still complete a meld before it throws a card, and will break up a combo it holds
+ * to take the top discard when that leaves it with less deadwood. It also fights a little earlier and keeps its throws the safest of all.
+ */
+fun AiStyles.supreme(name: String): AiStyle {
+    val s = hard(name)
+    return AiStyle(
+        "Supreme Hardcore", s.fightAt + 3, s.challengeAt + 4,
+        bluff = 0f, takeChance = 1f, meldChance = 1f, sapawChance = 1f,
+        burnFirst = true, pointWeight = maxOf(s.pointWeight, 2),
+        synergyWeight = maxOf(s.synergyWeight, 6), caution = maxOf(s.caution, 8), noise = 0, oneMeldEarly = true, smart = true, fightNoMeld = true, supreme = true,
+    )
+}
+
+/**
  * Returns ONE action at a time so the UI can animate each step and add
  * "thinking" delays between them.
  */
@@ -134,7 +150,7 @@ object TongitsAi {
             val rivals = engine.players.filter { it !== me }
             // Nobody else has a meld on the table: they can't accept (barring a secret meld), so the fight wins the round.
             if (style.fightNoMeld && rivals.all { it.melds.isEmpty() }) return Action.CallFight
-            val theirs = if (style.smart && memory != null) rivals.minOf { memory.estimateHandPoints(engine, me, it) } - 1
+            val theirs = if (style.smart && memory != null) rivals.minOf { if (style.supreme) memory.estimateHandPointsSharp(engine, me, it) else memory.estimateHandPoints(engine, me, it) } - 1
             else rivals.minOf { it.hand.size * 5 }
             if (v < theirs && (v <= style.fightAt || (v <= style.fightAt + 6 && style.bluff > 0f && roll(style.bluff)))) return Action.CallFight
         }
@@ -146,6 +162,18 @@ object TongitsAi {
             for (k in 2..3) {
                 val using = source.combinations(k).firstOrNull { Meld.isValid(it + top) }
                 if (using != null) return Action.TakeDiscard(using)
+            }
+            if (style.supreme) {
+                // Supreme: also breaks a combo to take the card, but only when that leaves less deadwood than holding it.
+                val base = deadwoodPoints(me.hand)
+                var bestUsing: List<Card>? = null
+                var bestLeft = base
+                for (k in 2..3) for (using in me.hand.combinations(k)) {
+                    if (!Meld.isValid(using + top)) continue
+                    val left = deadwoodPoints(me.hand - using.toSet())
+                    if (left < bestLeft) { bestLeft = left; bestUsing = using }
+                }
+                if (bestUsing != null) return Action.TakeDiscard(bestUsing)
             }
         }
         return Action.DrawStock
@@ -229,9 +257,12 @@ object TongitsAi {
         val others = engine.players.withIndex().filter { it.index != index }.flatMap { (_, pl) -> pl.melds.flatMap { it.cards } }
         val pool = canDump.filter { !it.isJoker }.ifEmpty { canDump }
             .ifEmpty { me.hand.filter { !engine.mustSapaw(it) } }.ifEmpty { me.hand }
+        // Supreme also counts the unseen cards that could still turn a card into a meld, and keeps the ones with many outs.
+        val unseenNow = if (style.supreme) memory.unseen(engine, me.hand) else emptyList()
         val card = pool.maxByOrNull { c ->
             c.points * style.pointWeight - style.synergyWeight * synergy(c, me.hand) -
-                style.caution * (danger(c, others) + memory.dangerOf(c, engine, index))
+                style.caution * (danger(c, others) + memory.dangerOf(c, engine, index)) -
+                (if (style.supreme) 2 * memory.outsFor(c, me.hand, unseenNow) else 0)
         }!!
         return Action.Discard(card)
     }

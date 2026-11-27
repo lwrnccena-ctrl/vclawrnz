@@ -52,6 +52,26 @@ class TableMemory {
         return (rival.hand.size * avg * 0.8 - 2.0 * pickups).coerceAtLeast(0.0).roundToInt()
     }
 
+    /**
+     * Supreme hardcore's sharper guess at a rival's hand. Players throw their heaviest useless cards, so a rival whose throws were
+     * heavier than the average unseen card has probably already got rid of their weight, and what they still hold is lighter.
+     */
+    fun estimateHandPointsSharp(engine: TongitsEngine, me: PlayerState, rival: PlayerState): Int {
+        val avg = averagePoints(unseen(engine, me.hand))
+        val seat = engine.players.indexOf(rival)
+        val thrown = if (seat in 0..2) discardedBy[seat] else emptyList<Card>()
+        val pickups = if (seat in 0..2) pickedUp[seat].size else 0
+        val thrownAvg = if (thrown.isEmpty()) avg else thrown.sumOf { it.points }.toDouble() / thrown.size
+        val factor = (0.8 - 0.03 * (thrownAvg - avg)).coerceIn(0.55, 0.95)
+        return (rival.hand.size * avg * factor - 2.0 * pickups).coerceAtLeast(0.0).roundToInt()
+    }
+
+    /** How many still-unseen cards would turn [c], together with a card already in [hand], into a meld: the more, the more [c] is worth keeping. */
+    fun outsFor(c: Card, hand: List<Card>, unseen: List<Card>): Int {
+        val others = hand.filter { it != c }
+        return unseen.count { u -> others.any { o -> Meld.isValid(listOf(c, o, u)) } }
+    }
+
     /** A rival who calls a fight has chosen to, so their hand is probably on the light side: a lower guess, capped. */
     fun estimateCallerPoints(engine: TongitsEngine, me: PlayerState, caller: PlayerState): Int {
         val avg = averagePoints(unseen(engine, me.hand))
