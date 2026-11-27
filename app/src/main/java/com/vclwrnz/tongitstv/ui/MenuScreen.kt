@@ -69,6 +69,7 @@ import com.vclwrnz.tongitstv.audio.SoundFx
 import com.vclwrnz.tongitstv.audio.Speech
 import com.vclwrnz.tongitstv.game.Card
 import com.vclwrnz.tongitstv.game.GameMode
+import com.vclwrnz.tongitstv.game.GameSettings
 import com.vclwrnz.tongitstv.game.Rank
 import com.vclwrnz.tongitstv.game.Suit
 import kotlinx.coroutines.delay
@@ -140,7 +141,8 @@ internal fun ModePicker(
     val jokerFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
     val hintAlpha by animateFloatAsState(if (settingsOpen) 0f else 1f, tween(200), label = "hintAlpha")
-    val clock = rememberInfiniteTransition(label = "menu").animateFloat(
+    // Low graphics: the clock never starts, so the floating cards, the fans and the tile glow stand still.
+    val clock: State<Float> = if (GameSettings.lowGraphics) remember { mutableStateOf(0f) } else rememberInfiniteTransition(label = "menu").animateFloat(
         0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing)), label = "clock",
     )
     LaunchedEffect(active) {

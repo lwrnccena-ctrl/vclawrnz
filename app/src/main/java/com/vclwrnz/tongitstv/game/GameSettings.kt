@@ -6,6 +6,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
+/** How much the game draws. HIGH: every shadow, glow and moving decoration. LOW: lighter shadows and a still menu, smoother on a weak TV. */
+enum class GraphicsLevel { LOW, HIGH }
+
 /** House rules you can switch on or off in the settings page (saved between launches). Everything is on by default. */
 object GameSettings {
     private var prefs: SharedPreferences? = null
@@ -22,9 +25,11 @@ object GameSettings {
     /** On: every four of a kind kept in hand is paid by each opponent. */
     var quadBonus by mutableStateOf(true)
         private set
-    /** Off = High graphics (every shadow and glow). On = Low graphics: lighter shadows and fewer particles, smoother on a weak TV. */
-    var lowGraphics by mutableStateOf(false)
+    /** The graphics level (HIGH by default). */
+    var graphics by mutableStateOf(GraphicsLevel.HIGH)
         private set
+    /** True on LOW. Read it anywhere in the UI: it updates the screen when the level changes. */
+    val lowGraphics: Boolean get() = graphics == GraphicsLevel.LOW
 
     fun load(ctx: Context) {
         val p = ctx.getSharedPreferences("tongits", Context.MODE_PRIVATE)
@@ -33,12 +38,12 @@ object GameSettings {
         aceBonus = p.getBoolean("set_ace", true)
         kingBonus = p.getBoolean("set_king", true)
         quadBonus = p.getBoolean("set_quad", true)
-        lowGraphics = p.getBoolean("set_low_gfx", false)
+        graphics = if (p.getBoolean("set_low_gfx", false)) GraphicsLevel.LOW else GraphicsLevel.HIGH
     }
 
     fun updateMandatorySapaw(v: Boolean) { mandatorySapaw = v; prefs?.edit()?.putBoolean("set_sapaw", v)?.apply() }
     fun updateAceBonus(v: Boolean) { aceBonus = v; prefs?.edit()?.putBoolean("set_ace", v)?.apply() }
     fun updateKingBonus(v: Boolean) { kingBonus = v; prefs?.edit()?.putBoolean("set_king", v)?.apply() }
     fun updateQuadBonus(v: Boolean) { quadBonus = v; prefs?.edit()?.putBoolean("set_quad", v)?.apply() }
-    fun updateLowGraphics(v: Boolean) { lowGraphics = v; prefs?.edit()?.putBoolean("set_low_gfx", v)?.apply() }
+    fun updateGraphics(v: GraphicsLevel) { graphics = v; prefs?.edit()?.putBoolean("set_low_gfx", v == GraphicsLevel.LOW)?.apply() }
 }

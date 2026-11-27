@@ -33,6 +33,7 @@ import com.vclwrnz.tongitstv.audio.SoundFx
 import com.vclwrnz.tongitstv.audio.Speech
 import com.vclwrnz.tongitstv.game.CloudSave
 import com.vclwrnz.tongitstv.game.GameSettings
+import com.vclwrnz.tongitstv.game.GraphicsLevel
 import kotlinx.coroutines.delay
 
 private val PanelBg = Color(0xFF1A0710)
@@ -92,9 +93,9 @@ internal fun SettingsScreen(open: Boolean) {
                     at(60f, 544f, 1180f, 94f), null,
                 ) { GameSettings.updateQuadBonus(!GameSettings.quadBonus) }
                 SettingRow(
-                    "Graphics", "Low: lighter shadows and effects, smoother on a slow TV",
+                    "Graphics", "Low: still menu and lighter shadows, smoother on a slow TV",
                     !GameSettings.lowGraphics, at(60f, 652f, 1180f, 94f), null, pillText = if (GameSettings.lowGraphics) "LOW" else "HIGH",
-                ) { GameSettings.updateLowGraphics(!GameSettings.lowGraphics) }
+                ) { GameSettings.updateGraphics(if (GameSettings.lowGraphics) GraphicsLevel.HIGH else GraphicsLevel.LOW) }
                 if (!tv) SettingRow(
                     "Google account",
                     CloudSave.message ?: when {

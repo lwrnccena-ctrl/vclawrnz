@@ -556,9 +556,9 @@ private fun Backdrop(s: TableState, mode: GameMode?, stake: Int, t: () -> Float,
     val edge = Color(0xFF4A1A28)
     // The middle band changes colour with the bet, and fades from one bet's colours to the next as you move on the bet selection.
     val target = betPalette(stake)
-    val dark by animateColorAsState(target.dark, tween(550), label = "bandDark")
-    val mid by animateColorAsState(target.mid, tween(550), label = "bandMid")
-    val bright by animateColorAsState(target.bright, tween(550), label = "bandBright")
+    val dark by animateColorAsState(target.dark, tween(if (GameSettings.lowGraphics) 0 else 550), label = "bandDark")
+    val mid by animateColorAsState(target.mid, tween(if (GameSettings.lowGraphics) 0 else 550), label = "bandMid")
+    val bright by animateColorAsState(target.bright, tween(if (GameSettings.lowGraphics) 0 else 550), label = "bandBright")
     val density = LocalDensity.current.density
     // On a screen wider than 16:9 the design is letterboxed. These panels continue each band past both sides of the
     // 1920-wide design, so the bars take the same colours: nothing is stretched or cropped, and on 16:9 they sit off-screen.
@@ -1650,9 +1650,11 @@ private fun CountingCardsOverlay(s: TableState) {
 /** Four aces (spade, heart, club, diamond) that turn over one by one and then turn back, in a loop. */
 @Composable
 private fun FlippingAces() {
-    val t by rememberInfiniteTransition(label = "aces").animateFloat(
+    // Low graphics: the four aces stay face up instead of looping.
+    val tState: State<Float> = if (GameSettings.lowGraphics) remember { mutableStateOf(0.45f) } else rememberInfiniteTransition(label = "aces").animateFloat(
         0f, 1f, infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Restart), label = "acesT",
     )
+    val t by tState
     val aces = listOf(Suit.SPADES, Suit.HEARTS, Suit.CLUBS, Suit.DIAMONDS)
     Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) {
         aces.forEachIndexed { i, suit ->
@@ -1680,7 +1682,7 @@ private fun AceFace(suit: Suit) {
     val red = suit == Suit.HEARTS || suit == Suit.DIAMONDS
     val ink = if (red) Color(0xFFB3261E) else Ink
     val shape = RoundedCornerShape(9.dp)
-    Box(Modifier.fillMaxSize().shadow(4.dp, shape).clip(shape).background(Color(0xFFFBF7EE))) {
+    Box(Modifier.fillMaxSize().cardShadow(4.dp, shape, 9.dp).clip(shape).background(Color(0xFFFBF7EE))) {
         Column(Modifier.padding(start = 10.dp, top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Txt("A", 26f, ink, FontWeight.Medium)
             Txt(suit.symbol, 28f, ink, FontWeight.Black)
