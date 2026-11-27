@@ -100,7 +100,7 @@ internal fun SettingsScreen(open: Boolean) {
                     at(60f, 612f, 1180f, 94f), null,
                 ) { GameSettings.updateQuadBonus(!GameSettings.quadBonus) }
                 SettingRow(
-                    "Graphics", "Low: still menu and lighter shadows, smoother on a slow TV",
+                    "Graphics", "Low: plain table, still menu, lighter shadows. Smoother on a slow TV",
                     !GameSettings.lowGraphics, at(60f, 712f, 1180f, 94f), null, pillText = if (GameSettings.lowGraphics) "LOW" else "HIGH",
                 ) { GameSettings.updateGraphics(if (GameSettings.lowGraphics) GraphicsLevel.HIGH else GraphicsLevel.LOW) }
                 if (!tv) SettingRow(

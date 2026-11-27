@@ -88,3 +88,6 @@ Every character plays differently (AiStyles in TongitsAi.kt; the style is not sh
 
 ## Interaction switch
 - Settings, first row: Interaction on = the opponents react during play (bubble lines, and out loud if Speech is on); off = they stay quiet. Speech is the second row. Both are saved between launches.
+
+## Graphics LOW
+- Settings, Graphics: LOW also removes the weave texture from the table (opponents' bar, red lanes, green felt become plain colours and gradients), on top of lighter shadows and a still menu. HIGH is unchanged. (LOW also removes the texture.)

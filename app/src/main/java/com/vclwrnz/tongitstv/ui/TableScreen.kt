@@ -560,6 +560,7 @@ private fun Backdrop(s: TableState, mode: GameMode?, stake: Int, t: () -> Float,
     val mid by animateColorAsState(target.mid, tween(if (GameSettings.lowGraphics) 0 else 550), label = "bandMid")
     val bright by animateColorAsState(target.bright, tween(if (GameSettings.lowGraphics) 0 else 550), label = "bandBright")
     val density = LocalDensity.current.density
+    val weave = !GameSettings.lowGraphics   // LOW graphics: no weave texture anywhere on the table (plain flat colours and gradients)
     // On a screen wider than 16:9 the design is letterboxed. These panels continue each band past both sides of the
     // 1920-wide design, so the bars take the same colours: nothing is stretched or cropped, and on 16:9 they sit off-screen.
     // Popups hide them, so the bars go black behind a popup, as before.
@@ -588,7 +589,7 @@ private fun Backdrop(s: TableState, mode: GameMode?, stake: Int, t: () -> Float,
     }
     @Composable
     fun bandLowerWeave(x: Float, w: Float) {   // the weave over the part of the band the felt will cover
-        Box(at(x, 590f, w, 385f).graphicsLayer { alpha = 1f - ease(seg(t(), 0f, 0.5f)) }.background(WeaveTexture))
+        if (weave) Box(at(x, 590f, w, 385f).graphicsLayer { alpha = 1f - ease(seg(t(), 0f, 0.5f)) }.background(WeaveTexture))
     }
     val live = s.result == null
     val g1 by animateFloatAsState(if (live && s.turn == 1) 1f else 0f, label = "g1")
@@ -601,21 +602,27 @@ private fun Backdrop(s: TableState, mode: GameMode?, stake: Int, t: () -> Float,
     // Opponents' bar.
     sides(0f, 230f, SolidColor(Color(0xFF14080D)))
     Panel(0f, 0f, 1920f, 230f, SolidColor(Color(0xFF14080D)))
-    sides(0f, 230f, WeaveTexture, 0.6f)
-    Panel(0f, 0f, 1920f, 230f, WeaveTexture, a = 0.6f)
+    if (weave) {
+        sides(0f, 230f, WeaveTexture, 0.6f)
+        Panel(0f, 0f, 1920f, 230f, WeaveTexture, a = 0.6f)
+    }
     // The whole middle area (meld lanes + deck lane) is one vertical gradient: dark red -> bright red -> dark red.
     if (!overlay) { band(-side, side); band(1920f, side) }
     band(0f, 1920f)
-    sides(230f, 360f, WeaveTexture, 0.8f)
-    Panel(0f, 230f, 1920f, 360f, WeaveTexture, a = 0.8f)
+    if (weave) {
+        sides(230f, 360f, WeaveTexture, 0.8f)
+        Panel(0f, 230f, 1920f, 360f, WeaveTexture, a = 0.8f)
+    }
     if (!overlay) { bandLowerWeave(-side, side); bandLowerWeave(1920f, side) }
     bandLowerWeave(0f, 1920f)
     // The green table: it rises from behind your bar when PLAY is pressed.
     Box(Modifier.fillMaxSize().graphicsLayer { translationY = (1f - ease(seg(t(), 0f, 0.5f))) * 400f * density }) {
         sides(590f, 385f, feltBrush)
         Panel(0f, 590f, 1920f, 385f, feltBrush)
-        sides(590f, 385f, WeaveTexture)
-        Panel(0f, 590f, 1920f, 385f, WeaveTexture)
+        if (weave) {
+            sides(590f, 385f, WeaveTexture)
+            Panel(0f, 590f, 1920f, 385f, WeaveTexture)
+        }
         StitchEdge()
         sides(588f, 4f, SolidColor(edge))
         Panel(0f, 588f, 1920f, 4f, SolidColor(edge))
