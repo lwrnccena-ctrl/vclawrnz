@@ -35,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.draw.shadow
@@ -652,6 +654,7 @@ private fun Backdrop(s: TableState, mode: GameMode?, stake: Int, t: () -> Float,
         Bubble(s, 1, 540f, true)
         Bubble(s, 2, 1145f, false)
     }
+    CasinoOrnaments(t)
     Shield(s, mode, t, slide)
 
     if (!s.viewing) {   // in the table view the same panel is drawn above the cards (ViewBar)
@@ -692,6 +695,95 @@ internal fun PotPanel(s: TableState) {
         Spacer(Modifier.width(12.dp))
         Txt("${s.bet}", 38f, Cream, FontWeight.Black)
     }
+}
+
+/**
+ * Art deco casino ornaments on both sides of the crest (main menu + bet selection): a marquee strip of bulbs, gold scrollwork,
+ * a diamond rule and a sunburst fan. Light on purpose for the TV: the shapes are built ONCE (drawWithCache), nothing animates,
+ * there are no gradients or shadows, and the whole thing is about a dozen draw calls. The right side is the left side mirrored.
+ * LOW graphics also drops the bulb glow. It fades out as the table rises, like the crest text.
+ */
+@Composable
+private fun CasinoOrnaments(t: () -> Float) {
+    val low = GameSettings.lowGraphics
+    Spacer(
+        at(0f, 0f, 1920f, 226f)
+            .graphicsLayer { alpha = 1f - seg(t(), 0.1f, 0.35f) }
+            .drawWithCache {
+                val u = size.width / 1920f
+                val m = 1.9f * u                                   // the ornament is drawn in a 400x120 box and scaled up
+                fun x(v: Float) = (1.9f * v - 7.6f) * u
+                fun y(v: Float) = 1.9f * v * u
+                val hi = Color(0xFFFFE98A)
+                val bulbOn = Color(0xFFFFF3B0)
+                val bulbOff = Color(0xFFC9A24B)
+                val scroll = Path().apply {
+                    moveTo(x(30f), y(62f))
+                    cubicTo(x(60f), y(62f), x(70f), y(36f), x(100f), y(36f))
+                    cubicTo(x(125f), y(36f), x(132f), y(62f), x(114f), y(66f))
+                    cubicTo(x(100f), y(69f), x(94f), y(52f), x(106f), y(50f))
+                    moveTo(x(30f), y(62f))
+                    cubicTo(x(60f), y(62f), x(70f), y(88f), x(100f), y(88f))
+                    cubicTo(x(125f), y(88f), x(132f), y(62f), x(114f), y(58f))
+                    cubicTo(x(100f), y(55f), x(94f), y(72f), x(106f), y(74f))
+                }
+                val rules = Path().apply {
+                    moveTo(x(132f), y(60f)); lineTo(x(278f), y(60f))
+                    moveTo(x(132f), y(64f)); lineTo(x(278f), y(64f))
+                }
+                val diamonds = Path().apply {
+                    for (cx in floatArrayOf(160f, 196f, 232f)) {
+                        moveTo(x(cx - 7f), y(62f)); lineTo(x(cx), y(55f)); lineTo(x(cx + 7f), y(62f)); lineTo(x(cx), y(69f)); close()
+                    }
+                }
+                val rays = Path()
+                val tips = Path()
+                for (k in 1..7) {
+                    val a = Math.toRadians(k * 22.5)
+                    val c = Math.cos(a).toFloat(); val sn = Math.sin(a).toFloat()
+                    rays.moveTo(x(340f + 14f * c), y(114f - 14f * sn)); rays.lineTo(x(340f + 64f * c), y(114f - 64f * sn))
+                    tips.addOval(androidx.compose.ui.geometry.Rect(Offset(x(340f + 64f * c), y(114f - 64f * sn)), 3.2f * m))
+                }
+                val arcs = Path()
+                for (r in floatArrayOf(28f, 46f, 64f)) {
+                    arcs.arcTo(androidx.compose.ui.geometry.Rect(x(340f - r), y(114f - r), x(340f + r), y(114f + r)), 180f, 180f, true)
+                }
+                val hub = Path().apply {
+                    arcTo(androidx.compose.ui.geometry.Rect(x(326f), y(100f), x(354f), y(128f)), 180f, 180f, true); close()
+                }
+                val on = Path(); val off = Path(); val glow = Path()
+                var i = 0
+                var bx = 34f
+                while (bx < 380f) {
+                    val c = Offset(x(bx), y(12f))
+                    if (i % 2 == 0) { on.addOval(androidx.compose.ui.geometry.Rect(c, 3.2f * m)); glow.addOval(androidx.compose.ui.geometry.Rect(c, 6.5f * m)) }
+                    else off.addOval(androidx.compose.ui.geometry.Rect(c, 3.2f * m))
+                    i++; bx += 20f
+                }
+                val thin = Stroke(1.6f * m)
+                val thick = Stroke(2.6f * m, cap = StrokeCap.Round)
+                val strip = Stroke(1.5f * m)
+                val side: DrawScope.() -> Unit = {
+                    drawRoundRect(Color(0xFF120A24), Offset(x(16f), y(3f)), Size(376f * m, 18f * m), CornerRadius(9f * m))
+                    drawRoundRect(Gold, Offset(x(16f), y(3f)), Size(376f * m, 18f * m), CornerRadius(9f * m), style = strip)
+                    if (!low) drawPath(glow, Color(0x44FFD84D))
+                    drawPath(off, bulbOff)
+                    drawPath(on, bulbOn)
+                    drawPath(scroll, Gold, style = thick)
+                    drawPath(rules, Gold, style = thin)
+                    drawPath(diamonds, Gold)
+                    drawPath(rays, Gold, style = thin)
+                    drawPath(arcs, hi, style = thin)
+                    drawPath(hub, hi)
+                    drawPath(tips, bulbOn)
+                    drawCircle(hi, 4f * m, Offset(x(30f), y(62f)))
+                }
+                onDrawBehind {
+                    side()
+                    withTransform({ scale(-1f, 1f, Offset(size.width / 2f, 0f)) }) { side() }
+                }
+            },
+    )
 }
 
 /** The round badge at the top center: a shield with the round number. */
