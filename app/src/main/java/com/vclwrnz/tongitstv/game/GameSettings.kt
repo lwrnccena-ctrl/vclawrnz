@@ -16,6 +16,9 @@ object GameSettings {
     /** On: you can't discard a card that fits a meld on the table (it has to be sapawed). Off: you can. */
     var mandatorySapaw by mutableStateOf(true)
         private set
+    /** On: the opponents react during play (short lines in a bubble, and out loud if Speech is on). Off: they stay quiet. */
+    var interaction by mutableStateOf(true)
+        private set
     /** On: every ace you keep is paid by each opponent. */
     var aceBonus by mutableStateOf(true)
         private set
@@ -34,6 +37,7 @@ object GameSettings {
     fun load(ctx: Context) {
         val p = ctx.getSharedPreferences("tongits", Context.MODE_PRIVATE)
         prefs = p
+        interaction = p.getBoolean("set_interaction", true)
         mandatorySapaw = p.getBoolean("set_sapaw", true)
         aceBonus = p.getBoolean("set_ace", true)
         kingBonus = p.getBoolean("set_king", true)
@@ -41,6 +45,7 @@ object GameSettings {
         graphics = if (p.getBoolean("set_low_gfx", false)) GraphicsLevel.LOW else GraphicsLevel.HIGH
     }
 
+    fun updateInteraction(v: Boolean) { interaction = v; prefs?.edit()?.putBoolean("set_interaction", v)?.apply() }
     fun updateMandatorySapaw(v: Boolean) { mandatorySapaw = v; prefs?.edit()?.putBoolean("set_sapaw", v)?.apply() }
     fun updateAceBonus(v: Boolean) { aceBonus = v; prefs?.edit()?.putBoolean("set_ace", v)?.apply() }
     fun updateKingBonus(v: Boolean) { kingBonus = v; prefs?.edit()?.putBoolean("set_king", v)?.apply() }

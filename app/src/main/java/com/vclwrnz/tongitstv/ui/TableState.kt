@@ -171,7 +171,7 @@ class TableState(val human: Int = 0) {
     val chat = mutableStateMapOf<Int, Pair<String, Int>>()   // speech bubbles: seat -> (text, id)
     private var chatId = 0
     fun say(p: Int, k: Say) {
-        if (p == human) return
+        if (p == human || !GameSettings.interaction) return
         val line = cast[p].line(k)
         chat[p] = line to chatId++
         Speech.speak(cast[p].name, line)   // the same line, out loud, in Tagalog or English

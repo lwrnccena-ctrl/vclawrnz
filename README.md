@@ -85,3 +85,6 @@ Every character plays differently (AiStyles in TongitsAi.kt; the style is not sh
 
 ## Opening loading screen
 - On every launch a black (AMOLED) loading screen prepares the bet photos, avatars, the emoji font and waits for the recorded sounds, with a thin gold line that follows the real progress and four small aces that light up as it passes them. It lasts at least 1.4 s, never more than 6 s, then fades into the game. Code: `ui/LoadingScreen.kt`; caches in `Characters.kt` (avatars) and `MenuScreen.kt` (bet photos).
+
+## Interaction switch
+- Settings, first row: Interaction on = the opponents react during play (bubble lines, and out loud if Speech is on); off = they stay quiet. Speech is the second row. Both are saved between launches.
