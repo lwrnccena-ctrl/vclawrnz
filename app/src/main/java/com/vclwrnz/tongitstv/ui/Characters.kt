@@ -170,11 +170,18 @@ private val avatarCache = HashMap<String, ImageBitmap?>()
 private fun rememberAvatar(name: String): ImageBitmap? {
     val ctx = LocalContext.current
     return remember(name) {
-        avatarCache.getOrPut(name) {
+        avatarCache.getOrPut(name.lowercase()) {
             try {
                 ctx.assets.open("avatars/${name.lowercase()}.jpg").use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
             } catch (_: Exception) { null }
         }
+    }
+}
+
+/** Decodes one avatar file (e.g. "lea.jpg") into the cache ahead of time, so the first table has no hitch. */
+internal fun preloadAvatar(ctx: android.content.Context, file: String) {
+    avatarCache.getOrPut(file.substringBeforeLast('.')) {
+        try { ctx.assets.open("avatars/$file").use { BitmapFactory.decodeStream(it)?.asImageBitmap() } } catch (_: Exception) { null }
     }
 }
 

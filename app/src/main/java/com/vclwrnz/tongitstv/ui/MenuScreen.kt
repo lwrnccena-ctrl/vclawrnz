@@ -304,13 +304,19 @@ internal val SPOTS = mapOf(
     1000000 to Spot("PHILIPPINES", "Monte Maria", "philippines"),
 )
 
+private val spotCache = HashMap<String, androidx.compose.ui.graphics.ImageBitmap?>()
+
+private fun decodeSpot(ctx: android.content.Context, file: String): androidx.compose.ui.graphics.ImageBitmap? =
+    try { ctx.assets.open("spots/$file.jpg").use { android.graphics.BitmapFactory.decodeStream(it) }?.asImageBitmap() } catch (_: Exception) { null }
+
+/** Decodes one bet photo ahead of time (the loading screen does this for all of them). */
+internal fun preloadSpot(ctx: android.content.Context, file: String) { spotCache.getOrPut(file) { decodeSpot(ctx, file) } }
+
 /** The photo of a bet's place. */
 @Composable
 internal fun SpotPhoto(file: String, modifier: Modifier, radius: Float = 14f) {
     val ctx = LocalContext.current
-    val bmp = remember(file) {
-        try { ctx.assets.open("spots/$file.jpg").use { android.graphics.BitmapFactory.decodeStream(it) }?.asImageBitmap() } catch (_: Exception) { null }
-    }
+    val bmp = remember(file) { spotCache.getOrPut(file) { decodeSpot(ctx, file) } }
     Box(modifier.clip(RoundedCornerShape(radius.dp)).background(Color(0xFF0B1B3A))) {
         if (bmp != null) androidx.compose.foundation.Image(bmp, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
     }

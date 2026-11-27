@@ -29,6 +29,10 @@ object SoundFx {
     private var appCtx: Context? = null
     private var voice: MediaPlayer? = null
 
+    /** How many of the recorded clips have finished loading (the loading screen shows this). */
+    val soundsLoaded: Int get() = loaded.size
+    val soundsTotal: Int get() = ids.size
+
     fun init(ctx: Context) {
         if (pool != null) return
         appCtx = ctx.applicationContext

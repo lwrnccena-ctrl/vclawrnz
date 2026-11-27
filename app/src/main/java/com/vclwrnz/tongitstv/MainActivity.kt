@@ -8,6 +8,12 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -15,6 +21,8 @@ import com.vclwrnz.tongitstv.audio.SoundFx
 import com.vclwrnz.tongitstv.game.CloudSave
 import com.vclwrnz.tongitstv.game.GameSettings
 import com.vclwrnz.tongitstv.audio.Speech
+import com.vclwrnz.tongitstv.ui.LoadingScreen
+import com.vclwrnz.tongitstv.ui.Startup
 import com.vclwrnz.tongitstv.ui.TableScreen
 import com.vclwrnz.tongitstv.ui.TableViewModel
 
@@ -40,7 +48,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             // One screen draws everything: the main page (pick a mode) slides into the bet selection, and PLAY brings the table in.
             // Back on the table or the bet selection returns to the main page; Back on the main page leaves the app.
-            TableScreen(vm, onQuit = { if (vm.mode != null || vm.pendingMode != null) vm.exitToMenu() else finish() })
+            // The opening loading screen preloads the photos, fonts and sounds first, then fades into the game (only once per launch).
+            var ready by remember { mutableStateOf(Startup.loaded) }
+            Crossfade(ready, animationSpec = tween(350), label = "startup") { r ->
+                if (r) TableScreen(vm, onQuit = { if (vm.mode != null || vm.pendingMode != null) vm.exitToMenu() else finish() })
+                else LoadingScreen { ready = true }
+            }
         }
     }
 

@@ -82,3 +82,6 @@ Every character plays differently (AiStyles in TongitsAi.kt; the style is not sh
 ## Speed and size
 - Baseline profile (`app/src/main/baseline-prof.txt`): Android compiles the game's code at install, so it opens faster and has no first-run stutter on weak TV boxes. If a build ever fails at `compileReleaseArtProfile`, delete that file.
 - The 7 biggest sound clips are OGG (about 4 MB smaller); the short effects stay WAV so they play instantly.
+
+## Opening loading screen
+- On every launch a black (AMOLED) loading screen prepares the bet photos, avatars, the emoji font and waits for the recorded sounds, with a thin gold line that follows the real progress and four small aces that light up as it passes them. It lasts at least 1.4 s, never more than 6 s, then fades into the game. Code: `ui/LoadingScreen.kt`; caches in `Characters.kt` (avatars) and `MenuScreen.kt` (bet photos).
