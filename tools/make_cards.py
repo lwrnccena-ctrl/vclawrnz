@@ -23,18 +23,40 @@ def rrmask(w, h, r):
 def mask_to(img, mask):
     img.putalpha(Image.composite(img.getchannel("A"), Image.new("L", img.size, 0), mask))
 
+def arc_pts(p0, p1, r, sweep, n=16):
+    # SVG circular arc (small arc) from p0 to p1, radius r, sweep flag 0/1
+    (x0, y0), (x1, y1) = p0, p1
+    mx, my = (x0+x1)/2, (y0+y1)/2; dx, dy = (x0-x1)/2, (y0-y1)/2
+    q = max(0.0, (r*r - dx*dx - dy*dy) / (dx*dx + dy*dy)) ** .5
+    sg = 1 if sweep else -1
+    cx, cy = mx + sg*q*dy, my - sg*q*dx
+    a0, a1 = math.atan2(y0-cy, x0-cx), math.atan2(y1-cy, x1-cx)
+    da = a1 - a0
+    if sweep and da < 0: da += 2*math.pi
+    if not sweep and da > 0: da -= 2*math.pi
+    return [(cx + r*math.cos(a0+da*i/n), cy + r*math.sin(a0+da*i/n)) for i in range(n+1)]
+
+def cub(p0, c1, c2, p1, n=20):
+    return [tuple((1-t)**3*p0[k]+3*(1-t)**2*t*c1[k]+3*(1-t)*t*t*c2[k]+t**3*p1[k] for k in (0,1)) for t in [i/n for i in range(n+1)]]
+
+SPADE = (cub((12,2),(9,6),(4,9),(4,13)) + arc_pts((4,13),(11,15.5),4,0) + cub((11,15.5),(10.6,18),(9.7,19.7),(8,21))
+         + [(16,21)] + cub((16,21),(14.3,19.7),(13.4,18),(13,15.5)) + arc_pts((13,15.5),(20,13),4,0) + cub((20,13),(20,9),(15,6),(12,2)))
+
 def suit(d, name, x, y, s, ink):
     c = ink + (255,)
     def P(a, b): return (x + a*s, y + b*s)
     def disc(a, b, r): d.ellipse([*P(a-r, b-r), *P(a+r, b+r)], fill=c)
+    def U(a, b, cy=11.5, k=1.2): return P((12+(a-12)*k)/24.0, (cy+(b-cy)*k)/24.0)   # the 24-unit shapes from the loading screen, filled out to the box
     if name == "hearts":
         disc(.275,.3,.25); disc(.725,.3,.25); d.polygon([P(.04,.4),P(.5,.97),P(.96,.4)], fill=c)
     elif name == "diamonds":
         d.polygon([P(.5,.02),P(.9,.5),P(.5,.98),P(.1,.5)], fill=c)
     elif name == "spades":
-        disc(.27,.6,.25); disc(.73,.6,.25); d.polygon([P(.03,.55),P(.5,.03),P(.97,.55)], fill=c); d.polygon([P(.42,.7),P(.58,.7),P(.72,.98),P(.28,.98)], fill=c)
+        d.polygon([U(a, b) for a, b in SPADE], fill=c)
     else:
-        disc(.5,.28,.25); disc(.26,.62,.25); disc(.74,.62,.25); d.polygon([P(.42,.6),P(.58,.6),P(.72,.98),P(.28,.98)], fill=c)
+        for a, b in [(12,7.5),(7,14),(17,14)]:
+            q = U(a, b); r = 4.3*1.2/24.0*s; d.ellipse([q[0]-r, q[1]-r, q[0]+r, q[1]+r], fill=c)
+        d.polygon([U(11,14), U(13,14), U(14.5,21), U(9.5,21)], fill=c)
 
 def star(d, cx, cy, r, color, ratio=.4):
     d.polygon([(cx + (r if i%2==0 else r*ratio)*math.cos(math.radians(-90+i*36)), cy + (r if i%2==0 else r*ratio)*math.sin(math.radians(-90+i*36))) for i in range(10)], fill=color)
