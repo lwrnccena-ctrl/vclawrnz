@@ -1354,20 +1354,33 @@ private fun SpriteCard(sp: Sprite, slot: Slot, selected: Boolean, onClick: (() -
 
     Box(
         Modifier.zIndex(slot.z)
-            .offset { val c = pos(); IntOffset((c.x * density).roundToInt(), (c.y * density).roundToInt()) }
-            .animatedCardSize { w.value }
-            .graphicsLayer { rotationZ = rot.value; rotationY = ryState.value; cameraDistance = 14f * density }
+            .fixedCardSize(slot.w)
+            .graphicsLayer {   // position, size, turn and flip are all done here, on the GPU: a moving card is not laid out again every frame
+                val c = pos(); val cw = w.value; val k = cw / slot.w
+                translationX = (c.x + (cw - slot.w) / 2f) * density
+                translationY = (c.y + 0.7f * (cw - slot.w)) * density
+                scaleX = k; scaleY = k
+                rotationZ = rot.value; rotationY = ryState.value; cameraDistance = 14f * density
+            }
             .then(if (onKey != null) Modifier.onPreviewKeyEvent(onKey) else Modifier)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         // The face is built once at the slot's size and only scaled while the card resizes, so a resize never rebuilds its text.
-        Box(Modifier.scaledFromDesign(slot.w) { w.value }) {
+        Box(Modifier.fillMaxSize()) {
             if (showFace) CardFace(sp.card, slot.w, slot.tint && !plain, selected || focused, chow && !plain, slot.gray && !plain, standsAs, slot.pink && !plain, sapawed && !plain)
             else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CardBack(slot.w) }   // every card back keeps its white outline at the edge
         }
     }
+}
+
+/** The card's layout size is fixed at its slot width; growing and shrinking while it flies is done by the graphics layer, not by layout. */
+private fun Modifier.fixedCardSize(design: Float): Modifier = this.layout { measurable, _ ->
+    val pw = (design * density).roundToInt()
+    val ph = (design * 1.4f * density).roundToInt()
+    val placeable = measurable.measure(Constraints.fixed(pw, ph))
+    layout(pw, ph) { placeable.place(0, 0) }
 }
 
 /** Lays the card out at its CURRENT animated width. [width] is read in the layout step, so a resize never recomposes the card. */
