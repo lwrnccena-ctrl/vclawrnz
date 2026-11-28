@@ -1403,49 +1403,22 @@ private fun Modifier.cardShadow(elevation: Dp, shape: androidx.compose.ui.graphi
 
 @Composable
 internal fun CardFace(card: Card, w: Float, tint: Boolean, highlight: Boolean, chow: Boolean = false, gray: Boolean = false, standsAs: Card? = null, pink: Boolean = false, yellow: Boolean = false) {
-    val red = card.suit == Suit.HEARTS || card.suit == Suit.DIAMONDS
-    val ink = if (red) Color(0xFFB3261E) else Ink
     val shape = RoundedCornerShape((w * .09f).dp)
+    val stand = card.isJoker && standsAs != null
+    val art = remember(card, stand) { CardArt.face(card, blank = stand) }   // a ready-made picture, loaded once
     Box(
         Modifier.fillMaxSize().cardShadow(6.dp, shape, (w * .09f).dp).clip(shape)
             .background(if (yellow) Color(0xFFFFF59D) else if (pink) Color(0xFFF2A9F0) else if (chow) Color(0xFF9EDBFF) else if (tint) Color(0xFFBFE8B0) else if (gray) Color(0xFFD3D3D3) else Color(0xFFFBF7EE))
             .then(if (highlight) Modifier.border(4.dp, Gold, shape) else Modifier)
+            .drawBehind { if (art != null) drawImage(art, dstSize = androidx.compose.ui.unit.IntSize(size.width.roundToInt(), size.height.roundToInt())) }
     ) {
-        // Printed-card sheen and a thin dark edge: one gradient fill, so it stays cheap with a full hand on screen.
-        Box(
-            Modifier.fillMaxSize()
-                .background(Brush.verticalGradient(0f to Color(0x30FFFFFF), 0.5f to Color.Transparent, 1f to Color(0x14000000)))
-                .border(1.dp, Color(0x22000000), shape)
-        )
-        if (card.isJoker) {
-            // Corner: a star, then JOKER spelled downward - or, once it is laid in a meld, the card it stands for.
-            Canvas(Modifier.offset((w * .09f).dp, (w * .06f).dp).size((w * .2f).dp)) { drawStar(ink) }
-            if (standsAs != null) {
-                val standInk = if (standsAs.suit == Suit.HEARTS || standsAs.suit == Suit.DIAMONDS) Color(0xFFB3261E) else Ink
-                BasicText(
-                    "${standsAs.rank.label}\n${standsAs.suit.symbol}",
-                    Modifier.offset((w * .08f).dp, (w * .28f).dp),
-                    style = TextStyle(color = standInk, fontSize = (w * .22f).sp, fontWeight = FontWeight.Bold, lineHeight = (w * .23f).sp, textAlign = TextAlign.Center),
-                )
-            } else {
-                BasicText(
-                    "J\nO\nK\nE\nR",
-                    Modifier.offset((w * .1f).dp, (w * .29f).dp),
-                    style = TextStyle(color = ink, fontSize = (w * .15f).sp, fontWeight = FontWeight.Black, lineHeight = (w * .16f).sp, textAlign = TextAlign.Center),
-                )
-            }
-            Canvas(Modifier.align(Alignment.Center).size((w * .62f).dp, (w * .62f).dp)) { drawJester(ink) }
-        } else {
+        if (stand && standsAs != null) {   // a joker laid in a meld: the card it stands for, written over the picture
+            val standInk = if (standsAs.suit == Suit.HEARTS || standsAs.suit == Suit.DIAMONDS) Color(0xFFB3261E) else Ink
             BasicText(
-                "${card.rank.label}\n${card.suit.symbol}",
-                Modifier.offset((w * .08f).dp, (w * .04f).dp),
-                style = TextStyle(color = ink, fontSize = (w * .22f).sp, fontWeight = FontWeight.Bold, lineHeight = (w * .23f).sp, textAlign = TextAlign.Center),
+                "${standsAs.rank.label}\n${standsAs.suit.symbol}",
+                Modifier.offset((w * .08f).dp, (w * .28f).dp),
+                style = TextStyle(color = standInk, fontSize = (w * .22f).sp, fontWeight = FontWeight.Bold, lineHeight = (w * .23f).sp, textAlign = TextAlign.Center),
             )
-            if (card.rank.order >= 11) {
-                Canvas(Modifier.align(Alignment.Center).size((w * .5f).dp, (w * .6f).dp)) { drawFigure(ink) }
-            } else {
-                BasicText(card.suit.symbol, Modifier.align(Alignment.Center), style = TextStyle(color = ink, fontSize = (w * .5f).sp))
-            }
         }
     }
 }
@@ -1573,17 +1546,12 @@ private fun CardBack(w: Float, rimOn: () -> Boolean = { true }, rimColor: Color 
     val shape = RoundedCornerShape((w * .09f).dp)
     val rimW = (w * .035f).coerceAtLeast(2f)
     val stake = LocalStake.current
+    val art = remember(stake) { CardArt.back(stake) }   // stripes and the bet's emblem: a ready-made picture
     Box(
         Modifier.fillMaxSize().cardShadow(4.dp, shape, (w * .09f).dp).clip(shape)
-            .background(
-                Brush.linearGradient(
-                    0f to Color(0xFFB3261E), 0.5f to Color(0xFFB3261E), 0.5f to Color(0xFF8C1A14), 1f to Color(0xFF8C1A14),
-                    start = Offset.Zero, end = Offset(24f, 24f), tileMode = TileMode.Repeated,
-                )
-            )
             .drawWithContent {
                 drawContent()
-                drawCountryEmblem(stake)
+                if (art != null) drawImage(art, dstSize = androidx.compose.ui.unit.IntSize(size.width.roundToInt(), size.height.roundToInt()))
                 // The cream outline, drawn here rather than as a border so it can be held back while a dealt card is leaving the deck.
                 if (rimOn()) {
                     val s = rimW.dp.toPx()

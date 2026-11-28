@@ -21,6 +21,7 @@ import com.vclwrnz.tongitstv.audio.SoundFx
 import com.vclwrnz.tongitstv.game.CloudSave
 import com.vclwrnz.tongitstv.game.GameSettings
 import com.vclwrnz.tongitstv.audio.Speech
+import com.vclwrnz.tongitstv.ui.CardArt
 import com.vclwrnz.tongitstv.ui.LoadingScreen
 import com.vclwrnz.tongitstv.ui.Startup
 import com.vclwrnz.tongitstv.ui.TableScreen
@@ -36,6 +37,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         SoundFx.init(this)
         GameSettings.load(this)
+        CardArt.init(this)
         Speech.enabled = getSharedPreferences("tongits", MODE_PRIVATE).getBoolean("voice", true)
         Speech.init(this)
         CloudSave.attach(this, canApply = { vm.mode == null && vm.pendingMode == null }, onApplied = { vm.reloadFromPrefs() })

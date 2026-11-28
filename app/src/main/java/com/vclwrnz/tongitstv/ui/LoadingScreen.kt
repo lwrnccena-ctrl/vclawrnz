@@ -70,11 +70,12 @@ internal fun LoadingScreen(onDone: () -> Unit) {
         val job = launch(Dispatchers.IO) {
             val avatars = ctx.assets.list("avatars")?.toList() ?: emptyList()
             val spots = SPOTS.values.map { it.file }.distinct()
-            val total = (avatars.size + spots.size + 1).toFloat()
+            val total = (avatars.size + spots.size + 2).toFloat()
             var n = 0
             for (f in avatars) { preloadAvatar(ctx, f); n++; assets = n / total }
             for (f in spots) { preloadSpot(ctx, f); n++; assets = n / total }
             EmojiFonts.get(ctx); n++; assets = n / total
+            CardArt.prewarm(); n++; assets = n / total   // every card picture, loaded now, so nothing is made during a game
         }
         while (true) {
             val elapsed = SystemClock.uptimeMillis() - start
