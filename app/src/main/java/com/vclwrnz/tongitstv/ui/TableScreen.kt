@@ -143,6 +143,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     BackHandler(enabled = settingsOpen) { settingsOpen = false }
     BackHandler(enabled = s.showDumped) { s.showDumped = false }
     BackHandler(enabled = s.viewing) { s.viewing = false }
+    BackHandler(enabled = s.showPayout) { s.showPayout = false }
     BackHandler(enabled = s.showDeck) { s.showDeck = false }
     BackHandler(enabled = s.sapawChoice != null) { s.sapawChoice = null }
     BackHandler(enabled = s.meldChoice != null) { s.meldChoice = null }
@@ -1989,95 +1990,143 @@ private fun ChallengeOverlay(vm: TableViewModel) {
     }
 }
 
+private val resultArt = HashMap<String, ImageBitmap?>()
+
+/** One of the pre-drawn round-end frames (assets/results/NAME.png), decoded once and kept; null if the file is missing. */
+@Composable
+private fun rememberResultArt(name: String): ImageBitmap? {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    return remember(name) {
+        var bmp = resultArt[name]
+        if (bmp == null) {
+            bmp = try {
+                ctx.assets.open("results/$name.png").use { android.graphics.BitmapFactory.decodeStream(it)?.asImageBitmap() }
+            } catch (_: Exception) { null }
+            if (bmp != null) resultArt[name] = bmp
+        }
+        bmp
+    }
+}
+
+private fun chipsText(n: Int) = "${if (n >= 0) "+" else "-"}${fmt(kotlin.math.abs(n))}"
+private val ResultRed = Color(0xFFE57373)
+private val ResultOrange = Color(0xFFF2A63A)
+
+private fun hitterLine(s: TableState) = when {
+    s.hitWinner >= 0 -> "TWO HITS - ${s.names[s.hitWinner]} takes the Hitter’s Pot"
+    s.hits > 0 && s.hitter >= 0 -> "${s.names[s.hitter]} has 1 hit - one more takes the Hitter’s Pot"
+    else -> "Hitter’s Pot carries over to ${fmt(s.potCarry + s.potAnte * 3)}"
+}
+
 @Composable
 private fun ResultOverlay(vm: TableViewModel) {
     val s = vm.state
     val r = s.result
     AnimatedVisibility(r != null && !s.viewing && s.coverStake == 0, Modifier.zIndex(300f), enter = fadeIn(tween(700)), exit = fadeOut()) {
-        val fr = remember { FocusRequester() }
-        LaunchedEffect(Unit) {
-            repeat(10) {
-                try { fr.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) }
-            }
+        Box(Modifier.requiredSize(1920.dp, 1080.dp).background(Color(0xF2000000))) {
+            if (r != null) { if (s.showPayout) PayoutPanel(vm, r) else ResultPanel(vm, r) }
         }
-        Box(Modifier.requiredSize(1920.dp, 1080.dp).background(Color(0xF2000000)), contentAlignment = Alignment.Center) {
-            if (r != null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Txt("LWRNZ CASINO", 72f, Gold, FontWeight.Black, serif = true, spacing = 12f)
-                val why = when (r.kind) {
-                    ResultKind.TONGITS -> "Tongits!"
-                    ResultKind.FIGHT -> "wins the fight"
-                    ResultKind.FIGHT_ALL_FOLDED -> "everyone folded"
-                    ResultKind.STOCK_EMPTY -> if (r.burned.isEmpty()) "lowest hand when the deck ran out (no meld = burned)" else "lowest hand when the deck ran out. Burned: ${r.burned.joinToString(", ") { s.names[it] }}, each pays ${s.names[r.winner]} up to ${fmt(s.stake * BURN_RATIO)}"
-                }
-                Spacer(Modifier.height(16.dp))
-                Txt("${s.names[r.winner]} wins: $why", 40f)
-                Spacer(Modifier.height(32.dp))
-                r.points.forEachIndexed { i, pts ->
-                    val d = s.seatDelta[i]
-                    val bal = if (i == s.human) s.chips else s.oppChips[i]
-                    Row(
-                        Modifier.width(1400.dp).padding(vertical = 6.dp).clip(RoundedCornerShape(16.dp))
-                            .background(if (i == r.winner) Color(0x40F2C14E) else Color(0x59000000)).padding(horizontal = 28.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Portrait(s.cast[i], Modifier.size(56.dp).border(2.dp, Gold))
-                        Spacer(Modifier.width(16.dp))
-                        Txt(s.names[i], 32f, modifier = Modifier.width(190.dp))
-                        Txt("Hand: $pts", 30f, modifier = Modifier.width(170.dp))
-                        fun signed(n: Int) = "${if (n >= 0) "+" else "-"}${fmt(kotlin.math.abs(n))}"
-                        fun line(label: String, count: Int, net: Int) =
-                            if (count > 0) "$label $count ${signed(net)}" else if (net != 0) "$label paid ${signed(net)}" else null
-                        val bonus = listOfNotNull(
-                            line("Aces", s.aceCount[i], s.aceNet[i]),
-                            line("Kings", s.kingCount[i], s.kingNet[i]),
-                            line("Four of a kind", s.quadCount[i], s.quadNet[i]),
-                            if (s.fightNet[i] != 0) "Fight ${signed(s.fightNet[i])}" else null,
-                        )
-                        val bonusNet = s.aceNet[i] + s.kingNet[i] + s.quadNet[i] + s.fightNet[i]
-                        Txt(
-                            if (bonus.isEmpty()) "Bonus: 0" else bonus.joinToString("\n"),
-                            20f, if (bonusNet > 0) Gold else if (bonusNet < 0) Color(0xFFE57373) else Cream, modifier = Modifier.width(280.dp),
-                        )
-                        Txt("${if (d >= 0) "+" else "-"}${fmt(kotlin.math.abs(d))}", 32f, if (d >= 0) Gold else Color(0xFFE57373), FontWeight.Black, modifier = Modifier.width(160.dp))
-                        ChipIcon(30.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Txt(fmt(bal), 30f, modifier = Modifier.width(170.dp))
-                        Txt(if (i == r.winner) "WINNER" else "LOST", 30f, if (i == r.winner) Gold else Color(0xFFE57373), FontWeight.Black)
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                val perCard = listOfNotNull(
-                    if (GameSettings.aceBonus) "Ace ${s.aceValue}" else null,
-                    if (GameSettings.kingBonus) "King ${s.kingValue}" else null,
-                ).joinToString(" · ")
-                val paidLine = listOfNotNull(
-                    if (perCard.isNotEmpty()) "Paid by each opponent per card kept (hand or melds): $perCard" else null,
-                    if (GameSettings.quadBonus) "Four of a kind kept in hand: ${s.quadValue}" else null,
-                    "Losing a fight: ${s.fightPenalty} to the winner",
-                ).joinToString("  |  ")
-                Txt(paidLine, 20f, Cream)
-                Spacer(Modifier.height(14.dp))
-                val won = s.delta >= 0
-                Txt(
-                    "${if (won) "+" else "-"}${fmt(kotlin.math.abs(s.delta))} chips   ·   Balance ${fmt(s.chips)}",
-                    34f, if (won) Gold else Color(0xFFE57373), FontWeight.Black,
-                )
-                Spacer(Modifier.height(6.dp))
-                Txt(
-                    when {
-                        s.hitWinner >= 0 -> "TWO HITS - ${s.names[s.hitWinner]} takes the Hitter’s Pot"
-                        s.hits > 0 && s.hitter >= 0 -> "${s.names[s.hitter]} has 1 hit - one more takes the Hitter’s Pot"
-                        else -> "Hitter’s Pot carries over to ${fmt(s.potCarry + s.potAnte * 3)}"
-                    },
-                    28f, Cream,
-                )
-                Spacer(Modifier.height(28.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                    TvButton("NEXT ROUND", Modifier.size(380.dp, 84.dp).focusRequester(fr), active = true, fontSp = 30f) { vm.newRound() }
-                    TvButton("CHANGE TABLE", Modifier.size(340.dp, 84.dp), fontSp = 26f) { vm.changeTable() }
-                    TvButton("VIEW", Modifier.size(260.dp, 84.dp), fontSp = 30f) { vm.viewTable() }
-                }
-            }
+    }
+}
+
+/** The round's result: one pre-drawn frame (results.png) with only the names, numbers and portraits drawn on top. */
+@Composable
+private fun ResultPanel(vm: TableViewModel, r: GameResult) {
+    val s = vm.state
+    val fr = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        repeat(10) {
+            try { fr.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) }
         }
+    }
+    val me = s.human
+    val won = r.winner == me
+    Txt("LWRNZ CASINO", 44f, Gold, FontWeight.Black, serif = true, spacing = 10f, center = true, modifier = at(460f, 6f, 1000f))
+    Txt(if (won) "YOU WIN!" else "YOU LOSE!", 70f, if (won) Gold else Color(0xFFF6B8E6), FontWeight.Black, serif = true, center = true, modifier = at(460f, 58f, 1000f))
+    Box(at(210f, 150f, 1500f, 920f)) {
+        val art = rememberResultArt("results")
+        if (art != null) Image(art, null, at(0f, 0f, 1500f, 920f), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds, filterQuality = FilterQuality.Low)
+        else Box(at(0f, 40f, 1500f, 880f).background(Color(0xFF15110F)))
+        val why = when (r.kind) {
+            ResultKind.TONGITS -> "Tongits!"
+            ResultKind.FIGHT -> "wins the fight"
+            ResultKind.FIGHT_ALL_FOLDED -> "everyone folded"
+            ResultKind.STOCK_EMPTY -> "lowest hand when the deck ran out" + if (r.burned.isEmpty()) "" else " (burned: ${r.burned.joinToString(", ") { s.names[it] }})"
+        }
+        Txt("${s.names[r.winner]} wins: $why", 26f, Cream, center = true, modifier = at(50f, 90f, 1400f))
+        for ((cx, i) in listOf(390f to 1, 1110f to 2)) {
+            if (i == r.winner) {
+                Txt("WINNER!", 30f, Color(0xFF6FD36F), FontWeight.Black, center = true, modifier = at(cx - 150f, 122f, 300f))
+                Box(at(cx - 71f, 154f, 142f, 142f).border(4.dp, Gold, RoundedCornerShape(8.dp)))
+            }
+            Portrait(s.cast[i], at(cx - 65f, 160f, 130f, 130f))
+            Txt(s.names[i], 34f, ResultOrange, FontWeight.Black, center = true, modifier = at(cx - 200f, 298f, 400f))
+            Txt("${r.points[i]}", 58f, ResultOrange, FontWeight.Black, center = true, modifier = at(cx - 150f, 380f, 300f))
+            Txt(chipsText(s.seatDelta[i]), 32f, if (s.seatDelta[i] >= 0) Gold else ResultRed, center = true, modifier = at(cx - 200f, 446f, 400f))
+        }
+        if (won) {
+            Txt("WINNER!", 26f, Color(0xFF6FD36F), FontWeight.Black, center = true, modifier = at(600f, 494f, 300f))
+            Box(at(750f - 61f, 522f, 122f, 122f).border(4.dp, Gold, RoundedCornerShape(8.dp)))
+        }
+        Portrait(s.cast[me], at(750f - 55f, 528f, 110f, 110f))
+        Txt(s.names[me], 32f, ResultOrange, FontWeight.Black, center = true, modifier = at(550f, 646f, 400f))
+        Txt("${r.points[me]}", 58f, ResultOrange, FontWeight.Black, center = true, modifier = at(600f, 722f, 300f))
+        ChipIcon(40.dp, modifier = at(150f, 606f))
+        Txt(fmt(s.chips), 46f, Cream, FontWeight.Black, modifier = at(202f, 602f, 340f))
+        Txt(chipsText(s.delta), 64f, if (s.delta >= 0) Gold else ResultRed, FontWeight.Black, center = true, modifier = at(1030f, 606f, 400f))
+        Txt(hitterLine(s), 26f, Cream, center = true, modifier = at(50f, 784f, 1400f))
+        TvButton("VIEW", at(222f, 832f, 240f, 68f), fontSp = 30f) { vm.viewTable() }
+        TvButton("PAYOUT", at(490f, 832f, 340f, 68f), fontSp = 30f) { s.showPayout = true }
+        TvButton("NEXT ROUND", at(858f, 832f, 420f, 68f).focusRequester(fr), active = true, fontSp = 30f) { vm.newRound() }
+    }
+}
+
+/** The payment breakdown (opened by PAYOUT): one pre-drawn table (payout.png) with the amounts drawn on top. */
+@Composable
+private fun PayoutPanel(vm: TableViewModel, r: GameResult) {
+    val s = vm.state
+    val fr = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        repeat(10) {
+            try { fr.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) }
+        }
+    }
+    val colX = floatArrayOf(480f, 820f, 1160f)
+    Box(at(200f, 60f, 1520f, 920f)) {
+        val art = rememberResultArt("payout")
+        if (art != null) Image(art, null, at(0f, 0f, 1520f, 920f), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds, filterQuality = FilterQuality.Low)
+        else Box(at(0f, 40f, 1520f, 880f).background(Color(0xFF15110F)))
+        Box(at(colX[r.winner] - 5f, 124f, 340f, 646f).background(Color(0x1FF2C14E)))
+        for (i in 0..2) {
+            val cx = colX[i] + 165f
+            if (i == r.winner) Txt("WINNER!", 28f, Color(0xFF6FD36F), FontWeight.Black, center = true, modifier = at(cx - 150f, 98f, 300f))
+            Portrait(s.cast[i], at(cx - 45f, 136f, 90f, 90f))
+            Txt(s.names[i], 28f, ResultOrange, FontWeight.Black, center = true, modifier = at(cx - 160f, 234f, 320f))
+            val rows = listOf(
+                if (i == r.winner) s.bet - s.stake else -s.stake,
+                s.aceNet[i] + s.kingNet[i],
+                s.quadNet[i],
+                s.fightNet[i],
+                s.burnNet[i],
+                s.potNet[i],
+            )
+            rows.forEachIndexed { k, v ->
+                if (v != 0) Txt(chipsText(v), 30f, if (v > 0) Gold else ResultRed, FontWeight.Black, center = true, modifier = at(cx - 150f, 276f + k * 70f + 12f, 300f))
+            }
+            Txt(chipsText(s.seatDelta[i]), 32f, if (s.seatDelta[i] >= 0) Gold else ResultRed, FontWeight.Black, center = true, modifier = at(cx - 150f, 700f + 12f, 300f))
+        }
+        val perCard = listOfNotNull(
+            if (GameSettings.aceBonus) "Ace ${s.aceValue}" else null,
+            if (GameSettings.kingBonus) "King ${s.kingValue}" else null,
+        ).joinToString(" · ")
+        val paidLine = listOfNotNull(
+            if (perCard.isNotEmpty()) "Per card kept, paid by each opponent: $perCard" else null,
+            if (GameSettings.quadBonus) "Four of a kind in hand: ${s.quadValue}" else null,
+            "Losing a fight: ${s.fightPenalty}",
+        ).joinToString("  |  ")
+        Txt(paidLine, 22f, Cream, center = true, modifier = at(50f, 772f, 1420f))
+        Txt(hitterLine(s), 24f, Cream, center = true, modifier = at(50f, 802f, 1420f))
+        TvButton("BACK", at(380f, 840f, 360f, 64f).focusRequester(fr), active = true, fontSp = 28f) { s.showPayout = false }
+        TvButton("NEXT ROUND", at(780f, 840f, 360f, 64f), fontSp = 28f) { vm.newRound() }
     }
 }

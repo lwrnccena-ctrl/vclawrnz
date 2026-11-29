@@ -146,6 +146,9 @@ class TableState(val human: Int = 0) {
     val melds: List<MutableList<Meld>> = List(3) { mutableStateListOf<Meld>() }
     val dumped = mutableStateListOf<Pair<Card, Int>>()   // oldest first, with who dumped it
     val selected = mutableStateListOf<Card>()
+    var showPayout by mutableStateOf(false)              // the payout breakdown is open on top of the result
+    val burnNet = mutableStateListOf(0, 0, 0)            // chips each seat won/lost from burned players (included in seatDelta)
+    val potNet = mutableStateListOf(0, 0, 0)             // chips each seat won/lost through the Hitter's Pot (included in seatDelta)
     var viewing by mutableStateOf(false)                 // result screen hidden so you can look at the whole table
     var showDeck by mutableStateOf(false)                // the remaining deck cards are open
     var deckList by mutableStateOf<List<Card>>(emptyList())
@@ -220,7 +223,8 @@ class TableState(val human: Int = 0) {
     var countingCards by mutableStateOf(false)           // "Counting Cards" overlay while the round ends because the deck ran out
 
     fun reset() {
-        for (i in 0..2) { aceCount[i] = 0; aceNet[i] = 0; kingCount[i] = 0; kingNet[i] = 0; quadCount[i] = 0; quadNet[i] = 0; fightNet[i] = 0 }
+        for (i in 0..2) { aceCount[i] = 0; aceNet[i] = 0; kingCount[i] = 0; kingNet[i] = 0; quadCount[i] = 0; quadNet[i] = 0; fightNet[i] = 0; burnNet[i] = 0; potNet[i] = 0 }
+        showPayout = false
         chat.clear(); sprites.clear(); melds.forEach { it.clear() }; dumped.clear(); selected.clear(); fresh.clear()
         stockCount = deckSize; countingCards = false; turn = 0; phase = Phase.DRAW; revealed = false; banner = null
         challenge = null; result = null; showDumped = false; seq = 0; justDealt = true; dealingNow = true; delta = 0; potCarried = false; hitWinner = -1; chipFlights.clear(); fx.clear(); sapawChoice = null; meldChoice = null; sapawedMelds.clear(); viewing = false; showDeck = false; stance.clear()
@@ -783,6 +787,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         if (payout) gain[r.winner] = satAdd(gain[r.winner], potBefore)
         for (p in 1..2) { state.oppChips[p] = satAdd(state.oppChips[p], gain[p]); state.seatDelta[p] = gain[p] - (state.stake + state.potAnte) }
         state.seatDelta[0] = delta
+        for (p in 0..2) { state.potNet[p] = (if (payout && p == r.winner) potBefore else 0) - state.potAnte; state.burnNet[p] = 0 }
         // Side payments, all straight from the losers' balances (not from the bet or the Hitter's Pot):
         //  - every ace / king you kept (in hand or laid down in melds) is paid by EACH opponent,
         //  - every four of a kind you still hold in hand (never dropped) is paid by EACH opponent,
@@ -822,6 +827,8 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
             if (r.winner == state.human) { state.chips = satAdd(state.chips, pay); state.delta += pay } else state.oppChips[r.winner] = satAdd(state.oppChips[r.winner], pay)
             state.seatDelta[p] -= pay
             state.seatDelta[r.winner] += pay
+            state.burnNet[p] -= pay
+            state.burnNet[r.winner] += pay
         }
         prefs.edit().putInt("bank", state.chips).putInt(key("pot_carry"), state.potCarry)
             .putInt(key("hitter"), state.hitter).putInt(key("hits"), state.hits).apply()
