@@ -7,6 +7,7 @@ import android.media.MediaPlayer
 import android.media.SoundPool
 import android.content.Context
 import com.vclwrnz.tongitstv.R
+import com.vclwrnz.tongitstv.game.GameSettings
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlin.math.PI
 import kotlin.math.exp
@@ -17,6 +18,9 @@ import kotlin.random.Random
 object SoundFx {
     private const val SR = 22050
     var enabled = true
+
+    /** Master volume times the SFX slider (both 0..1, from the settings page). */
+    private val vol: Float get() = GameSettings.masterVolume * GameSettings.sfxVolume
 
     private fun n(ms: Int) = SR * ms / 1000
 
@@ -47,7 +51,7 @@ object SoundFx {
         p.setOnLoadCompleteListener { sp, id, status ->
             if (status == 0) {
                 loaded.add(id)
-                if (pendingId == id) { pendingId = -1; sp.play(id, 1f, 1f, 1, 0, 1f) }
+                if (pendingId == id) { pendingId = -1; val v = vol; sp.play(id, v, v, 1, 0, 1f) }
             }
         }
         val app = ctx.applicationContext
@@ -69,7 +73,7 @@ object SoundFx {
         if (!enabled) return
         val p = pool ?: return
         val id = ids[name] ?: return
-        if (id in loaded) p.play(id, 1f, 1f, 1, 0, 1f) else pendingId = id
+        if (id in loaded) { val v = vol; p.play(id, v, v, 1, 0, 1f) } else pendingId = id
     }
 
     private fun sine(freq: Float, ms: Int, vol: Float, decay: Float): FloatArray =
@@ -124,6 +128,7 @@ object SoundFx {
                 .setBufferSizeInBytes(buf.size * 2)
                 .setTransferMode(AudioTrack.MODE_STATIC)
                 .build()
+            t.setVolume(vol)
             t.write(buf, 0, buf.size)
             t.setNotificationMarkerPosition(buf.size - 1)
             t.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
@@ -167,6 +172,7 @@ object SoundFx {
             val mp = MediaPlayer.create(c, res) ?: return
             mp.setOnCompletionListener { it.release(); if (voice === it) voice = null }
             voice = mp
+            mp.setVolume(vol, vol)
             mp.start()
         } catch (e: Exception) {
             play(if (res == R.raw.win) winClip else loseClip)

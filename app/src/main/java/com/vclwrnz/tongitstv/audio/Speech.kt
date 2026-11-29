@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
+import com.vclwrnz.tongitstv.game.GameSettings
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import java.util.Locale
@@ -145,7 +146,8 @@ object Speech {
         t.setPitch(pitch)
         t.setSpeechRate(rate)
         // Only the newest line is spoken: a new line replaces any line still queued or playing.
-        t.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "tongits-${System.nanoTime()}")
+        val prm = android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, GameSettings.masterVolume) }
+        t.speak(clean, TextToSpeech.QUEUE_FLUSH, prm, "tongits-${System.nanoTime()}")
     }
 
     fun stop() { handler.removeCallbacks(sayNow); queuedLine = null; live.clear(); tts?.stop() }

@@ -7,6 +7,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import com.vclwrnz.tongitstv.R
+import com.vclwrnz.tongitstv.game.GameSettings
 
 /**
  * Quiet looping music (res/raw/menu_music.mp3) for the pages outside the game: the mode pick and the bet selection.
@@ -57,6 +58,12 @@ object MenuMusic {
         level = 0f
     }
 
+    /** Re-applies the current fade level times the master volume (called when the settings slider moves). */
+    fun applyVolume() {
+        val v = level * GameSettings.masterVolume
+        try { player?.setVolume(v, v) } catch (_: Exception) {}
+    }
+
     private fun prepare() {
         val app = appCtx ?: return
         try {
@@ -92,7 +99,7 @@ object MenuMusic {
         val a = ValueAnimator.ofFloat(level, target).setDuration(ms)
         a.addUpdateListener {
             level = it.animatedValue as Float
-            try { player?.setVolume(level, level) } catch (_: Exception) {}
+            applyVolume()
         }
         a.addListener(object : AnimatorListenerAdapter() {
             private var cancelled = false
