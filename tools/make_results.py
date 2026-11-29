@@ -49,7 +49,7 @@ def results(path):
     for x0, x1 in ((30, 750), (750, 1470)): c.rrect((x0+6, 112, x1-6, 490), 10, fill=CELL, outline=LINE, width=2)
     c.rrect((36, 508, 1464, 774), 10, fill=CELL, outline=LINE, width=2)
     for cx in (390, 1110): c.rrect((cx-71, 154, cx+71, 296), 8, outline=BRONZE, width=4)
-    c.rrect((750-61, 522, 750+61, 644), 8, outline=BRONZE, width=4)
+    c.rrect((750-56, 534, 750+56, 646), 8, outline=BRONZE, width=4)
     for cx, y in ((390, 358), (1110, 358), (750, 702)): c.text((cx, y), "HAND'S VALUE", 24, (0xD9, 0xCD, 0xB3, 255), spacing=2)
     c.text((270, 574), "BALANCE", 26, (0xD9, 0xCD, 0xB3, 255), spacing=3)
     c.text((1230, 574), "TOTAL EARNINGS", 26, (0xD9, 0xCD, 0xB3, 255), spacing=3)
@@ -58,14 +58,14 @@ def results(path):
 
 ROWS = ["Normal Win", "Bonus Cards", "Four of a Kind", "Fight", "Burned Players", "Hitter's Pot"]
 def payout(path):
-    c = Canvas(1520, 920); c.frame(40)
-    for cx in (645, 985, 1325): c.rrect((cx-49, 132, cx+49, 230), 8, outline=BRONZE, width=4)
+    c = Canvas(1500, 920); c.frame(40)
+    for cx in (625, 965, 1305): c.rrect((cx-49, 132, cx+49, 230), 8, outline=BRONZE, width=4)
     for i, name in enumerate(ROWS + ["Total"]):
         y = 276 + i*70 + (4 if i == 6 else 0)
-        c.rect((30, y, 470, y+60), (0x1B, 0x15, 0x17, 255))
-        c.text((452, y+31), name, 30, PINK if i < 6 else GOLD, anchor="rm")
-        for x in (480, 820, 1160): c.rect((x, y, x+330, y+60), LABEL)
-    c.plate(760, 0, 700, 84, "PAYOUT DETAILS")
+        c.rect((30, y, 450, y+60), (0x1B, 0x15, 0x17, 255))
+        c.text((432, y+31), name, 30, PINK if i < 6 else GOLD, anchor="rm")
+        for x in (460, 800, 1140): c.rect((x, y, x+330, y+60), LABEL)
+    c.plate(750, 0, 700, 84, "PAYOUT DETAILS")
     c.save(path)
 
 out = sys.argv[1] if len(sys.argv) > 1 else "app/src/main/assets/results"

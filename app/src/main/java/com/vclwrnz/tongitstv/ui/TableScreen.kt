@@ -2065,12 +2065,12 @@ private fun ResultPanel(vm: TableViewModel, r: GameResult) {
             Txt(chipsText(s.seatDelta[i]), 32f, if (s.seatDelta[i] >= 0) Gold else ResultRed, center = true, modifier = at(cx - 200f, 446f, 400f))
         }
         if (won) {
-            Txt("WINNER!", 26f, Color(0xFF6FD36F), FontWeight.Black, center = true, modifier = at(600f, 494f, 300f))
-            Box(at(750f - 61f, 522f, 122f, 122f).border(4.dp, Gold, RoundedCornerShape(8.dp)))
+            Txt("WINNER!", 26f, Color(0xFF6FD36F), FontWeight.Black, center = true, modifier = at(600f, 508f, 300f))
+            Box(at(750f - 56f, 534f, 112f, 112f).border(4.dp, Gold, RoundedCornerShape(8.dp)))
         }
-        Portrait(s.cast[me], at(750f - 55f, 528f, 110f, 110f))
-        Txt(s.names[me], 32f, ResultOrange, FontWeight.Black, center = true, modifier = at(550f, 646f, 400f))
-        Txt("${r.points[me]}", 58f, ResultOrange, FontWeight.Black, center = true, modifier = at(600f, 722f, 300f))
+        Portrait(s.cast[me], at(750f - 50f, 540f, 100f, 100f))
+        Txt(s.names[me], 30f, ResultOrange, FontWeight.Black, center = true, modifier = at(550f, 648f, 400f))
+        Txt("${r.points[me]}", 46f, ResultOrange, FontWeight.Black, center = true, modifier = at(600f, 716f, 300f))
         ChipIcon(40.dp, modifier = at(150f, 606f))
         Txt(fmt(s.chips), 46f, Cream, FontWeight.Black, modifier = at(202f, 602f, 340f))
         Txt(chipsText(s.delta), 64f, if (s.delta >= 0) Gold else ResultRed, FontWeight.Black, center = true, modifier = at(1030f, 606f, 400f))
@@ -2091,11 +2091,14 @@ private fun PayoutPanel(vm: TableViewModel, r: GameResult) {
             try { fr.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) }
         }
     }
-    val colX = floatArrayOf(480f, 820f, 1160f)
-    Box(at(200f, 60f, 1520f, 920f)) {
+    val colX = floatArrayOf(460f, 800f, 1140f)
+    val won = r.winner == s.human
+    Txt("LWRNZ CASINO", 44f, Gold, FontWeight.Black, serif = true, spacing = 10f, center = true, modifier = at(460f, 6f, 1000f))
+    Txt(if (won) "YOU WIN!" else "YOU LOSE!", 70f, if (won) Gold else Color(0xFFF6B8E6), FontWeight.Black, serif = true, center = true, modifier = at(460f, 58f, 1000f))
+    Box(at(210f, 150f, 1500f, 920f)) {
         val art = rememberResultArt("payout")
-        if (art != null) Image(art, null, at(0f, 0f, 1520f, 920f), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds, filterQuality = FilterQuality.Low)
-        else Box(at(0f, 40f, 1520f, 880f).background(Color(0xFF15110F)))
+        if (art != null) Image(art, null, at(0f, 0f, 1500f, 920f), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds, filterQuality = FilterQuality.Low)
+        else Box(at(0f, 40f, 1500f, 880f).background(Color(0xFF15110F)))
         Box(at(colX[r.winner] - 5f, 124f, 340f, 646f).background(Color(0x1FF2C14E)))
         for (i in 0..2) {
             val cx = colX[i] + 165f
@@ -2124,9 +2127,9 @@ private fun PayoutPanel(vm: TableViewModel, r: GameResult) {
             if (GameSettings.quadBonus) "Four of a kind in hand: ${s.quadValue}" else null,
             "Losing a fight: ${s.fightPenalty}",
         ).joinToString("  |  ")
-        Txt(paidLine, 22f, Cream, center = true, modifier = at(50f, 772f, 1420f))
-        Txt(hitterLine(s), 24f, Cream, center = true, modifier = at(50f, 802f, 1420f))
-        TvButton("BACK", at(380f, 840f, 360f, 64f).focusRequester(fr), active = true, fontSp = 28f) { s.showPayout = false }
-        TvButton("NEXT ROUND", at(780f, 840f, 360f, 64f), fontSp = 28f) { vm.newRound() }
+        Txt(paidLine, 22f, Cream, center = true, modifier = at(50f, 772f, 1400f))
+        Txt(hitterLine(s), 24f, Cream, center = true, modifier = at(50f, 802f, 1400f))
+        TvButton("BACK", at(370f, 840f, 360f, 64f).focusRequester(fr), active = true, fontSp = 28f) { s.showPayout = false }
+        TvButton("NEXT ROUND", at(770f, 840f, 360f, 64f), fontSp = 28f) { vm.newRound() }
     }
 }
