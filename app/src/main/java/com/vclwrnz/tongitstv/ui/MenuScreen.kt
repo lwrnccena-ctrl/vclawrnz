@@ -90,6 +90,8 @@ private fun FloatCard(
     modifier: Modifier, card: Card,
 ) {
     val corner = RoundedCornerShape(12.dp)
+    // The card with its cast shadow and edge is one picture (assets/tiles/card_<rank>_<suit>.png); it only moves and tilts.
+    val sprite = rememberTileArt("card_${card.rank.name.lowercase()}_${card.suit.name.lowercase()}")
     Box(
         modifier.size(110.dp, 154.dp).graphicsLayer {
             val w = wave(clock.value, cycles, phase)
@@ -97,9 +99,16 @@ private fun FloatCard(
             rotationZ = baseRot + sway * w
         }
     ) {
-        Box(Modifier.offset(6.dp, 10.dp).size(110.dp, 154.dp).clip(corner).background(Color.Black.copy(alpha = 0.35f)))
-        Box(Modifier.offset(0.dp, 5.dp).size(110.dp, 154.dp).clip(corner).background(Color(0xFFCFC6AE)))
-        CardFace(card, 110f, false, false)
+        if (sprite != null) {
+            androidx.compose.foundation.Image(
+                sprite, null, at(0f, 0f, 120f, 168f),
+                contentScale = androidx.compose.ui.layout.ContentScale.FillBounds, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+            )
+        } else {
+            Box(Modifier.offset(6.dp, 10.dp).size(110.dp, 154.dp).clip(corner).background(Color.Black.copy(alpha = 0.35f)))
+            Box(Modifier.offset(0.dp, 5.dp).size(110.dp, 154.dp).clip(corner).background(Color(0xFFCFC6AE)))
+            CardFace(card, 110f, false, false)
+        }
     }
 }
 
@@ -141,10 +150,16 @@ internal fun ModePicker(
     val jokerFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
     val hintAlpha by animateFloatAsState(if (settingsOpen) 0f else 1f, tween(200), label = "hintAlpha")
-    // Low graphics: the clock never starts, so the floating cards, the fans and the tile glow stand still.
-    val clock: State<Float> = if (GameSettings.lowGraphics) remember { mutableStateOf(0f) } else rememberInfiniteTransition(label = "menu").animateFloat(
+    val liveClock: State<Float> = rememberInfiniteTransition(label = "menu").animateFloat(
         0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing)), label = "clock",
     )
+    // Low graphics: this clock never starts, so the cards scattered over the band stand still.
+    val clock: State<Float> = if (GameSettings.lowGraphics) remember { mutableStateOf(0f) } else liveClock
+    // The tiles and their fan cards are pictures, so they move in low graphics too (moving a picture is cheap). Only if every picture is
+    // there; otherwise they are drawn by code and follow the graphics setting like before.
+    val picsReady = listOf("tile_classic", "tile_classic_f", "tile_joker", "tile_joker_f", "card_ace_spades", "card_king_hearts", "card_queen_clubs", "card_joker_spades", "card_joker_hearts")
+        .map { rememberTileArt(it) != null }.all { it }
+    val tileClock: State<Float> = if (picsReady) liveClock else clock
     LaunchedEffect(active) {
         if (active) {
             val target = when (focus) { 1 -> jokerFocus; 2 -> settingsFocus; else -> classicFocus }
@@ -167,13 +182,13 @@ internal fun ModePicker(
             x = 230f, y = 345f, mode = GameMode.CLASSIC,
             tagline = "THE TRADITIONAL GAME",
             lines = listOf("52 cards, no jokers", "Sets and runs, sapaw, fight, Tongits"),
-            clock = clock, focusRequester = classicFocus, onPick = onPick,
+            clock = tileClock, focusRequester = classicFocus, onPick = onPick,
         ) {
             // A little fan of cards that sways and floats.
             val fan = listOf(Card(Rank.ACE, Suit.SPADES), Card(Rank.KING, Suit.HEARTS), Card(Rank.QUEEN, Suit.CLUBS))
             fan.forEachIndexed { i, c ->
                 FloatCard(
-                    clock, cycles = 5, phase = i * 0.33f, baseRot = (i - 1) * 9f, sway = 3f, bob = 10f,
+                    tileClock, cycles = 5, phase = i * 0.33f, baseRot = (i - 1) * 9f, sway = 3f, bob = 10f,
                     modifier = Modifier.offset((95 + i * 70).dp, (22 + (if (i == 1) -8 else 4)).dp), card = c,
                 )
             }
@@ -182,12 +197,12 @@ internal fun ModePicker(
             x = 1010f, y = 345f, mode = GameMode.JOKER_SAGA,
             tagline = "TWO JOKERS JOIN THE DECK",
             lines = listOf("54 cards: 2 jokers", "Jokers are wild in your hand, never dropped"),
-            clock = clock, focusRequester = jokerFocus, onPick = onPick,
+            clock = tileClock, focusRequester = jokerFocus, onPick = onPick,
         ) {
             val jokers = listOf(Card(Rank.JOKER, Suit.SPADES), Card(Rank.JOKER, Suit.HEARTS))
             jokers.forEachIndexed { i, c ->
                 FloatCard(
-                    clock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -8f else 8f, sway = if (i == 0) 3f else -3f, bob = 12f,
+                    tileClock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -8f else 8f, sway = if (i == 0) 3f else -3f, bob = 12f,
                     modifier = Modifier.offset((135 + i * 100).dp, (22 + (if (i == 0) 4 else -8)).dp), card = c,
                 )
             }
@@ -249,6 +264,11 @@ private fun ModeCard(
     clock: State<Float>, focusRequester: FocusRequester?, onPick: (GameMode) -> Unit, art: @Composable () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    // The whole tile (slab, shadow, border and all its text) is a picture, one for the normal and one for the focused look
+    // (assets/tiles/tile_classic.png, tile_classic_f.png, tile_joker.png, tile_joker_f.png). The old drawn tile is only the fallback.
+    val tileName = if (mode == GameMode.CLASSIC) "tile_classic" else "tile_joker"
+    val pic = rememberTileArt(tileName)
+    val picFocus = rememberTileArt(tileName + "_f")
     val lift = animateFloatAsState(if (focused) 1f else 0f, tween(180, easing = FastOutSlowInEasing), label = "lift")
     val shape = RoundedCornerShape(22.dp)
     Box(
@@ -264,6 +284,21 @@ private fun ModeCard(
             at(-14f, -14f, 708f, 548f).graphicsLayer { alpha = lift.value * (0.14f + 0.20f * (0.5f + 0.5f * wave(clock.value, 4, 0f))) }
                 .clip(RoundedCornerShape(34.dp)).background(Gold)
         )
+        if (pic != null && picFocus != null) {
+            androidx.compose.foundation.Image(
+                if (focused) picFocus else pic, null, at(0f, 0f, 700f, 560f),
+                contentScale = androidx.compose.ui.layout.ContentScale.FillBounds, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+            )
+            Box(at(0f, 20f, 680f, 200f)) { art() }   // the fan: pictures of cards that float and sway
+            Box(   // the tile's touch and focus area; everything you see is in the pictures
+                Modifier.size(680.dp, 520.dp).clip(shape)
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .onFocusChanged { focused = it.isFocused }
+                    .clickable { SoundFx.click(); onPick(mode) },
+            )
+            return@Box
+        }
+        // Fallback (a picture is missing): the tile drawn by code.
         // Cast shadow on the felt.
         Box(at(14f, 34f, 680f, 520f).graphicsLayer { alpha = 0.45f - 0.15f * lift.value }.clip(shape).background(Color.Black))
         // The slab's edge.
@@ -287,6 +322,22 @@ private fun ModeCard(
                 Txt(l, 27f, Cream, FontWeight.Medium, center = true, modifier = at(30f, 398f + i * 44f, 620f))
             }
         }
+    }
+}
+
+private val tileArt = HashMap<String, androidx.compose.ui.graphics.ImageBitmap?>()
+
+/** A picture of the main page (assets/tiles/NAME.png), decoded once and kept; null if the file is missing. */
+@Composable
+private fun rememberTileArt(name: String): androidx.compose.ui.graphics.ImageBitmap? {
+    val ctx = LocalContext.current
+    return remember(name) {
+        var bmp = tileArt[name]
+        if (bmp == null) {
+            bmp = try { ctx.assets.open("tiles/$name.png").use { android.graphics.BitmapFactory.decodeStream(it) }?.asImageBitmap() } catch (_: Exception) { null }
+            if (bmp != null) tileArt[name] = bmp
+        }
+        bmp
     }
 }
 
