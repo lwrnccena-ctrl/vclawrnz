@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -17,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.vclwrnz.tongitstv.audio.MenuMusic
 import com.vclwrnz.tongitstv.audio.SoundFx
 import com.vclwrnz.tongitstv.game.CloudSave
 import com.vclwrnz.tongitstv.game.GameSettings
@@ -52,6 +54,9 @@ class MainActivity : ComponentActivity() {
             // Back on the table or the bet selection returns to the main page; Back on the main page leaves the app.
             // The opening loading screen preloads the photos, fonts and sounds first, then fades into the game (only once per launch).
             var ready by remember { mutableStateOf(Startup.loaded) }
+            // Quiet music on the pages outside the game (mode pick, bet selection); silent once a table is open.
+            val outsideGame = vm.mode == null
+            LaunchedEffect(ready, outsideGame) { if (ready && outsideGame) MenuMusic.start(this@MainActivity) else MenuMusic.stop() }
             Crossfade(ready, animationSpec = tween(350), label = "startup") { r ->
                 if (r) TableScreen(vm, onQuit = { if (vm.mode != null || vm.pendingMode != null) vm.exitToMenu() else finish() })
                 else LoadingScreen { ready = true }
@@ -74,9 +79,11 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    override fun onResume() { super.onResume(); CloudSave.refresh() }
+    override fun onResume() { super.onResume(); MenuMusic.resume(); CloudSave.refresh() }
 
-    override fun onDestroy() { handler.removeCallbacks(longPress); if (isFinishing) Speech.shutdown(); super.onDestroy() }
+    override fun onPause() { MenuMusic.suspend(); super.onPause() }
+
+    override fun onDestroy() { handler.removeCallbacks(longPress); if (isFinishing) { Speech.shutdown(); MenuMusic.release() }; super.onDestroy() }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
         if (event.repeatCount == 0 && vm.hotkey(keyCode)) true else super.onKeyDown(keyCode, event)
