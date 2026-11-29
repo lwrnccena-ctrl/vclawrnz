@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         SoundFx.init(this)
         GameSettings.load(this)
+        com.vclwrnz.tongitstv.game.Profile.load(this)
         CardArt.init(this)
         Speech.enabled = getSharedPreferences("tongits", MODE_PRIVATE).getBoolean("voice", true)
         Speech.init(this)
@@ -79,9 +80,9 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    override fun onResume() { super.onResume(); MenuMusic.resume(); CloudSave.refresh() }
+    override fun onResume() { super.onResume(); MenuMusic.resume(); CloudSave.refresh(); com.vclwrnz.tongitstv.game.Profile.onResume() }
 
-    override fun onPause() { MenuMusic.suspend(); super.onPause() }
+    override fun onPause() { com.vclwrnz.tongitstv.game.Profile.onPause(); MenuMusic.suspend(); super.onPause() }
 
     override fun onDestroy() { handler.removeCallbacks(longPress); if (isFinishing) { Speech.shutdown(); MenuMusic.release() }; super.onDestroy() }
 

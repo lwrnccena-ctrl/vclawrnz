@@ -1,6 +1,7 @@
 package com.vclwrnz.tongitstv.ui
 
 import android.graphics.BitmapFactory
+import com.vclwrnz.tongitstv.game.Profile
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.remember
@@ -187,6 +188,13 @@ internal fun preloadAvatar(ctx: android.content.Context, file: String) {
 
 @Composable
 fun Portrait(c: Persona, modifier: Modifier = Modifier) {
+    if (c.name == YOU.name) {   // your own picture, if you chose one in the profile
+        val mine = Profile.picture
+        if (mine != null) {
+            Image(mine, c.name, modifier.clipToBounds(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
+            return
+        }
+    }
     val avatar = rememberAvatar(c.name)
     if (avatar != null) {
         Image(avatar, c.name, modifier.clipToBounds(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)

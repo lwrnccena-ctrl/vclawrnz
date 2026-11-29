@@ -154,7 +154,7 @@ private val bySuit = compareBy<Card>({ it.suit.ordinal }, { it.rank.order })
 
 class TableState(val human: Int = 0) {
     var cast by mutableStateOf(listOf(YOU, ROSTER[0], ROSTER[1]))   // you + the two opponents (look + name)
-    val names: List<String> get() = cast.map { it.name }
+    val names: List<String> get() = cast.mapIndexed { i, c -> if (i == human) com.vclwrnz.tongitstv.game.Profile.username else c.name }
     val sprites = mutableStateMapOf<Card, Sprite>()
     val melds: List<MutableList<Meld>> = List(3) { mutableStateListOf<Meld>() }
     val dumped = mutableStateListOf<Pair<Card, Int>>()   // oldest first, with who dumped it
@@ -804,6 +804,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
             state.hitter = -1; state.hits = 0
         }
         val youWon = r.winner == state.human
+        com.vclwrnz.tongitstv.game.Profile.recordGame(youWon)
         state.roundsWon[r.winner]++
         // The bet is separate: whoever wins the round takes it, every round.
         var delta = if (youWon) state.bet - state.stake else -state.stake

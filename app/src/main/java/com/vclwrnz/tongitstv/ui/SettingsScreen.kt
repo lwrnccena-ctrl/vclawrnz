@@ -55,7 +55,7 @@ private val RowBg = Color(0xFF260C18)
  * focused one, Back closes it. It fades in and out. Everything is saved the moment it changes.
  */
 @Composable
-internal fun SettingsScreen(open: Boolean) {
+internal fun SettingsScreen(open: Boolean, onProfile: () -> Unit = {}) {
     val ctx = LocalContext.current
     val fade by animateFloatAsState(if (open) 1f else 0f, tween(220), label = "settingsFade")
     if (fade <= 0f && !open) return
@@ -67,35 +67,38 @@ internal fun SettingsScreen(open: Boolean) {
     val shape = RoundedCornerShape(26.dp)
     // The TV build has no Google account row (no cloud save there), so its panel is the shorter one.
     val tv = BuildConfig.IS_TV
-    val panelH = if (tv) 876f else 968f
+    val panelH = if (tv) 892f else 976f
     Box(
         Modifier.fillMaxSize().graphicsLayer { alpha = fade }
             .background(Color(0xB0080206))
             .pointerInput(Unit) { detectTapGestures { } }   // taps don't reach the main page behind
     ) {
-        Box(at(310f, if (tv) 90f else 40f, 1300f, panelH)) {
+        Box(at(310f, if (tv) 70f else 20f, 1300f, panelH)) {
             Box(at(0f, 16f, 1300f, panelH).clip(shape).background(PanelEdge))
             Box(Modifier.size(1300.dp, panelH.dp).clip(shape).background(PanelBg).border(4.dp, Gold, shape)) {
                 Box(at(14f, 14f, 1272f, panelH - 28f).border(2.dp, Gold.copy(alpha = 0.3f), RoundedCornerShape(16.dp)))
                 Txt("SETTINGS", 54f, Gold, FontWeight.Black, spacing = 8f, center = true, modifier = at(0f, 24f, 1300f))
                 // Volume (master: music, voices, effects) and SFX (card sounds only). Left/right changes it, or touch and drag.
                 SliderCell(
-                    "Volume", GameSettings.masterVolume, at(60f, 112f, 580f, 88f), first,
+                    "Volume", GameSettings.masterVolume, at(60f, 112f, 580f, 80f), first,
                     { GameSettings.updateVolume(it); MenuMusic.applyVolume() }, { SoundFx.click() },
                 )
                 SliderCell(
-                    "SFX", GameSettings.sfxVolume, at(660f, 112f, 580f, 88f), null,
+                    "SFX", GameSettings.sfxVolume, at(660f, 112f, 580f, 80f), null,
                     { GameSettings.updateSfx(it) }, { SoundFx.click() },
                 )
                 SettingRow(
+                    "Profile", "Your picture, name, rank and stats", true, at(60f, 196f, 1180f, 80f), null, pillText = "OPEN",
+                ) { onProfile() }
+                SettingRow(
                     "Interaction", "Opponents react during play with short lines and reactions", GameSettings.interaction,
-                    at(60f, 208f, 1180f, 88f), null,
+                    at(60f, 280f, 1180f, 80f), null,
                 ) {
                     GameSettings.updateInteraction(!GameSettings.interaction)
                     if (!GameSettings.interaction) Speech.stop()
                 }
                 SettingRow(
-                    "Speech", "Opponents speak their lines out loud (needs Interaction on)", speechOn, at(60f, 300f, 1180f, 88f), null,
+                    "Speech", "Opponents speak their lines out loud (needs Interaction on)", speechOn, at(60f, 364f, 1180f, 80f), null,
                 ) {
                     speechOn = !speechOn
                     Speech.enabled = speechOn
@@ -104,23 +107,23 @@ internal fun SettingsScreen(open: Boolean) {
                 }
                 SettingRow(
                     "Mandatory sapaw", "A card that fits a meld on the table can't be discarded", GameSettings.mandatorySapaw,
-                    at(60f, 392f, 1180f, 88f), null,
+                    at(60f, 448f, 1180f, 80f), null,
                 ) { GameSettings.updateMandatorySapaw(!GameSettings.mandatorySapaw) }
                 SettingRow(
                     "Value of ace", "Each ace you keep is paid by every opponent (a tenth of the stake)", GameSettings.aceBonus,
-                    at(60f, 484f, 1180f, 88f), null,
+                    at(60f, 532f, 1180f, 80f), null,
                 ) { GameSettings.updateAceBonus(!GameSettings.aceBonus) }
                 SettingRow(
                     "Value of king", "Each king you keep is paid by every opponent (a twentieth of the stake)", GameSettings.kingBonus,
-                    at(60f, 576f, 1180f, 88f), null,
+                    at(60f, 616f, 1180f, 80f), null,
                 ) { GameSettings.updateKingBonus(!GameSettings.kingBonus) }
                 SettingRow(
                     "Value of 4 of a kind", "Four of a kind kept in hand is paid by every opponent (the stake)", GameSettings.quadBonus,
-                    at(60f, 668f, 1180f, 88f), null,
+                    at(60f, 700f, 1180f, 80f), null,
                 ) { GameSettings.updateQuadBonus(!GameSettings.quadBonus) }
                 SettingRow(
                     "Graphics", "Low: plain table, still menu, lighter shadows. Smoother on a slow TV",
-                    !GameSettings.lowGraphics, at(60f, 760f, 1180f, 88f), null, pillText = if (GameSettings.lowGraphics) "LOW" else "HIGH",
+                    !GameSettings.lowGraphics, at(60f, 784f, 1180f, 80f), null, pillText = if (GameSettings.lowGraphics) "LOW" else "HIGH",
                 ) { GameSettings.updateGraphics(if (GameSettings.lowGraphics) GraphicsLevel.HIGH else GraphicsLevel.LOW) }
                 if (!tv) SettingRow(
                     "Google account",
@@ -129,7 +132,7 @@ internal fun SettingsScreen(open: Boolean) {
                         CloudSave.signedIn -> "Saving to ${CloudSave.account ?: "your Google account"}: loads when you sign in"
                         else -> "Sign in to save your progress and load it on any device"
                     },
-                    CloudSave.signedIn, at(60f, 852f, 1180f, 88f), null, pillText = if (CloudSave.signedIn) "LINKED" else "SIGN IN",
+                    CloudSave.signedIn, at(60f, 868f, 1180f, 80f), null, pillText = if (CloudSave.signedIn) "LINKED" else "SIGN IN",
                 ) { CloudSave.signIn() }
             }
         }
@@ -153,10 +156,10 @@ private fun SettingRow(
             .clickable { SoundFx.click(); onToggle() },
     ) {
         Txt(title, 34f, Cream, FontWeight.Black, modifier = at(30f, 10f, 860f))
-        Txt(note, 22f, Cream.copy(alpha = 0.75f), FontWeight.Medium, modifier = at(30f, 56f, 900f))
+        Txt(note, 21f, Cream.copy(alpha = 0.75f), FontWeight.Medium, modifier = at(30f, 52f, 900f))
         val pill = RoundedCornerShape(28.dp)
         Box(
-            at(980f, 14f, 170f, 60f).clip(pill).background(if (on) Gold else PanelBg).border(3.dp, Gold, pill),
+            at(980f, 10f, 170f, 60f).clip(pill).background(if (on) Gold else PanelBg).border(3.dp, Gold, pill),
             contentAlignment = Alignment.Center,
         ) {
             Txt(pillText ?: (if (on) "ON" else "OFF"), 32f, if (on) Ink else Gold, FontWeight.Black, center = true)

@@ -119,6 +119,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     var chosen by remember { mutableStateOf(100) }   // opens on Las Vegas
     var menuFocus by remember { mutableStateOf(0) }   // where D-pad focus lands on the main page: 0 Classic, 1 Joker Saga, 2 Time Trial, 3 Settings
     var settingsOpen by remember { mutableStateOf(false) }
+    var profileOpen by remember { mutableStateOf(false) }   // the full-screen profile (press your portrait in the bottom bar)
     val reveal = remember { Animatable(if (vm.mode != null && vm.pendingMode == null) 1f else 0f) }
     val t: () -> Float = remember { { reveal.value } }
     val slide = remember { Animatable(if (atMenu) 0f else 1f) }
@@ -141,6 +142,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     val showSelection by remember { derivedStateOf { vm.pendingMode != null || reveal.value < 0.3f } }
     BackHandler(enabled = true) { onQuit() }
     BackHandler(enabled = settingsOpen) { settingsOpen = false }
+    BackHandler(enabled = profileOpen) { profileOpen = false }
     BackHandler(enabled = s.showDumped) { s.showDumped = false }
     BackHandler(enabled = s.viewing) { s.viewing = false }
     BackHandler(enabled = s.showPayout) { s.showPayout = false }
@@ -227,17 +229,19 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
                 }
             }
             if (showMenu) ModePicker(
-                active = atMenu && !settingsOpen, slide = slideV, focus = menuFocus, settingsOpen = settingsOpen,
+                active = atMenu && !settingsOpen && !profileOpen, slide = slideV, focus = menuFocus, settingsOpen = settingsOpen,
                 onSettings = { menuFocus = 3; settingsOpen = true },
                 onPick = { menuFocus = when (it) { GameMode.JOKER_SAGA -> 1; GameMode.TIME_TRIAL -> 2; else -> 0 }; vm.choosePending(it) },
                 coins = vm.coins, onSwap = { vm.swapCoin() }, trialBest = vm.state.bestStreak, trialFastest = vm.state.fastestWin,
             )
             if (showSelection) BetSelection(
-                chosen = chosen, balance = vm.balance(), active = betting, t = t, slide = slideV,
+                chosen = chosen, balance = vm.balance(), active = betting && !profileOpen, t = t, slide = slideV,
                 onChoose = { chosen = it },
                 onPlay = { val m = vm.pendingMode; if (m != null) vm.startMode(m, emptyList(), chosen, deal = false) },
             )
-            SettingsScreen(open = settingsOpen && atMenu)
+            if ((atMenu || betting) && !settingsOpen && !profileOpen) ProfileButton { profileOpen = true }
+            ProfileScreen(open = profileOpen && (atMenu || betting), onClose = { profileOpen = false })
+            SettingsScreen(open = settingsOpen && atMenu, onProfile = { settingsOpen = false; profileOpen = true })
             for (f in s.fx.toList()) key(f.id) { FxView(f, s) }
             Banner(s)
             TrialClock(vm)
