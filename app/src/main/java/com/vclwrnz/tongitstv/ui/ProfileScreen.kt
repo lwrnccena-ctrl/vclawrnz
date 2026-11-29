@@ -94,75 +94,28 @@ private fun askName(ctx: Context) {
     dialog.show()
 }
 
-/** A small flame, centred on [c], about 70 units tall. */
-private fun DrawScope.flame(c: Offset, s: Float, color: Color) {
-    val p = Path()
-    p.moveTo(c.x, c.y - 34f * s)
-    p.cubicTo(c.x + 8f * s, c.y - 14f * s, c.x + 26f * s, c.y - 6f * s, c.x + 24f * s, c.y + 14f * s)
-    p.cubicTo(c.x + 22f * s, c.y + 30f * s, c.x + 8f * s, c.y + 36f * s, c.x, c.y + 36f * s)
-    p.cubicTo(c.x - 8f * s, c.y + 36f * s, c.x - 24f * s, c.y + 30f * s, c.x - 24f * s, c.y + 10f * s)
-    p.cubicTo(c.x - 24f * s, c.y - 4f * s, c.x - 12f * s, c.y - 8f * s, c.x - 10f * s, c.y - 22f * s)
-    p.cubicTo(c.x - 4f * s, c.y - 16f * s, c.x - 2f * s, c.y - 24f * s, c.x, c.y - 34f * s)
-    p.close()
-    drawPath(p, color)
-}
-
-/** Everything drawn rather than laid out: the bands, marquee bars, art deco fans, shield, win rate ring and the two icons. Design units (1920 x 1080). */
+/** Everything drawn rather than laid out: the slim top and bottom bars and the dark panel behind the big picture. Design units (1920 x 1080). */
 @Composable
-private fun ProfileDecor(rate: Float) {
+private fun ProfileDecor() {
     Canvas(Modifier.fillMaxSize()) {
         val k = size.width / 1920f
         withTransform({ scale(k, k, Offset.Zero) }) {
-            drawRect(Band, Offset(0f, 0f), Size(1920f, 170f))
-            drawRect(Edge, Offset(0f, 170f), Size(1920f, 8f))
+            // the hero panel behind the picture
+            drawRect(Color(0xFF2E0A14), Offset(0f, 104f), Size(660f, 896f))
+            drawRect(Edge, Offset(660f, 104f), Size(6f, 896f))
+            // top bar, bottom bar and their gold edges
+            drawRect(Band, Offset(0f, 0f), Size(1920f, 96f))
+            drawRect(Edge, Offset(0f, 96f), Size(1920f, 8f))
             drawRect(Edge, Offset(0f, 992f), Size(1920f, 8f))
             drawRect(Band, Offset(0f, 1000f), Size(1920f, 80f))
-            // the two marquee bars of dots
-            for (x in listOf(40f, 1240f)) {
-                drawRoundRect(Color(0xFF14102A), Offset(x, 22f), Size(640f, 50f), CornerRadius(25f, 25f))
-                drawRoundRect(Gold, Offset(x, 22f), Size(640f, 50f), CornerRadius(25f, 25f), style = Stroke(4f))
-                for (i in 0 until 8) drawCircle(Gold, if (i % 2 == 0) 11f else 8f, Offset(x + 45f + i * 80f, 47f))
-            }
-            // art deco fans
-            for (cx in listOf(570f, 1350f)) {
-                for (r in listOf(96f, 62f)) drawArc(Gold, 180f, 180f, false, Offset(cx - r, 170f - r), Size(2f * r, 2f * r), style = Stroke(4f))
-                for (a in listOf(90f, 60f, 120f, 30f, 150f)) {
-                    val rad = a * (PI / 180.0)
-                    drawLine(Gold, Offset(cx, 170f), Offset(cx + (96f * cos(rad)).toFloat(), 170f - (96f * sin(rad)).toFloat()), 4f)
-                }
-            }
-            // the shield behind the title
-            val shield = Path()
-            shield.moveTo(740f, 18f)
-            shield.lineTo(1180f, 18f)
-            shield.lineTo(1180f, 108f)
-            shield.quadraticBezierTo(1180f, 148f, 960f, 186f)
-            shield.quadraticBezierTo(740f, 148f, 740f, 108f)
-            shield.close()
-            drawPath(shield, Color(0xFF1A0710))
-            drawPath(shield, Color(0xFFC48A3A), style = Stroke(8f))
-            // win rate ring
-            val ring = Offset(988f, 424f)
-            drawCircle(TileBg, 152f, ring)
-            drawCircle(Edge, 152f, ring, style = Stroke(6f))
-            drawCircle(Track, 130f, ring, style = Stroke(40f))
-            if (rate > 0f) {
-                drawArc(Gold, -90f, 360f * rate, false, Offset(ring.x - 130f, ring.y - 130f), Size(260f, 260f), style = Stroke(40f, cap = StrokeCap.Round))
-            }
-            // icons of the two lower tiles
-            flame(Offset(824f, 746f), 1f, Color(0xFFE8833A))
-            flame(Offset(824f, 758f), 0.5f, Gold)
-            val clock = Offset(1366f, 746f)
-            drawCircle(Gold, 32f, clock, style = Stroke(6f))
-            drawLine(Gold, clock, Offset(clock.x, clock.y - 20f), 6f, StrokeCap.Round)
-            drawLine(Gold, clock, Offset(clock.x + 16f, clock.y + 10f), 6f, StrokeCap.Round)
         }
     }
 }
 
 /**
- * The full-screen profile page. The big framed picture and the name are the two things you can press: the picture opens the
- * photo picker, the name opens a box to type a new one. Around them: rank, win rate, games, wins and losses, streak, time.
+ * The full-screen profile page (avatar-first layout). The big framed picture on the left and the name on the right are the two
+ * things you can press: the picture opens the photo picker, the name opens a box to type a new one. Beside them: rank and
+ * progress, then four tiles: win rate (with the wins and losses bar), games played, best streak, time played.
  */
 @Composable
 internal fun ProfileScreen(open: Boolean, onClose: () -> Unit) {
@@ -186,9 +139,9 @@ internal fun ProfileScreen(open: Boolean, onClose: () -> Unit) {
     var avFocus by remember { mutableStateOf(false) }
     var nameFocus by remember { mutableStateOf(false) }
     var backFocus by remember { mutableStateOf(false) }
-    val avShape = RoundedCornerShape(22.dp)
-    val nameShape = RoundedCornerShape(18.dp)
-    val tileShape = RoundedCornerShape(34.dp)
+    val avShape = RoundedCornerShape(24.dp)
+    val nameShape = RoundedCornerShape(20.dp)
+    val tileShape = RoundedCornerShape(30.dp)
     val ace = rememberTileArt("card_ace_spades")
     val king = rememberTileArt("card_king_hearts")
     val rate = if (Profile.games == 0) 0f else Profile.wins.toFloat() / Profile.games
@@ -196,95 +149,97 @@ internal fun ProfileScreen(open: Boolean, onClose: () -> Unit) {
         Modifier.fillMaxSize().graphicsLayer { alpha = fade }.background(Felt)
             .pointerInput(Unit) { detectTapGestures { } }   // taps don't reach the page behind
     ) {
-        ProfileDecor(rate)
-        Txt("LWRNZ CASINO", 34f, Gold, FontWeight.Bold, serif = true, spacing = 5f, center = true, modifier = at(740f, 30f, 440f))
-        Txt("PROFILE", 46f, Cream, FontWeight.Black, spacing = 8f, center = true, modifier = at(740f, 86f, 440f))
+        ProfileDecor()
+        Txt("LWRNZ CASINO", 34f, Gold, FontWeight.Bold, serif = true, spacing = 5f, modifier = at(40f, 24f, 420f))
+        Txt("PROFILE", 34f, Cream, FontWeight.Black, spacing = 8f, modifier = at(480f, 24f, 300f))
 
-        // Two cards peek out from behind the picture frame
-        if (ace != null) Image(ace, null, at(119f, 264f, 220f, 308f).graphicsLayer { rotationZ = -14f }, contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Low)
-        if (king != null) Image(king, null, at(429f, 264f, 220f, 308f).graphicsLayer { rotationZ = 13f }, contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Low)
-
-        // The framed picture (press to change it)
-        Box(
-            at(205f, 220f, 360f, 360f).clip(avShape).background(Color(0xFF3A2F6B))
-                .border(if (avFocus) 14.dp else 10.dp, if (avFocus) Color.White else Gold, avShape)
-                .focusRequester(first)
-                .onFocusChanged { avFocus = it.isFocused }
-                .clickable { SoundFx.click(); pickPhoto() },
-        ) { Portrait(YOU, Modifier.fillMaxSize()) }
-        Box(at(227f, 242f, 316f, 316f).border(3.dp, Gold.copy(alpha = 0.6f), RoundedCornerShape(12.dp)))
-        Box(
-            at(190f, 202f, 80f, 80f).clip(RoundedCornerShape(40.dp)).background(Gold).border(6.dp, Band, RoundedCornerShape(40.dp)),
-            contentAlignment = Alignment.Center,
-        ) { Txt("+", 58f, Ink, FontWeight.Black, center = true) }
-        Box(
-            at(511f, 531f, 108f, 108f).clip(RoundedCornerShape(54.dp)).background(Gold).border(8.dp, Band, RoundedCornerShape(54.dp)),
-            contentAlignment = Alignment.Center,
-        ) { Txt("★", 56f, Ink, FontWeight.Black, center = true) }
-
-        // The name (press to type a new one)
-        Box(
-            at(131f, 620f, 508f, 100f).clip(nameShape).background(TileBg)
-                .border(if (nameFocus) 6.dp else 3.dp, if (nameFocus) Color.White else Gold.copy(alpha = 0.7f), nameShape)
-                .onFocusChanged { nameFocus = it.isFocused }
-                .clickable { SoundFx.click(); askName(ctx) },
-        ) {
-            FitTxt(Profile.username, 52f, Cream, FontWeight.Black, modifier = at(30f, 20f, 350f))
-            Txt("EDIT", 24f, Gold, FontWeight.Black, spacing = 2f, modifier = at(400f, 38f, 90f))
-        }
-
-        // Rank and the way to the next one
-        val pill = RoundedCornerShape(35.dp)
-        Box(at(187f, 745f, 396f, 70f).clip(pill).background(Gold), contentAlignment = Alignment.Center) {
-            Txt(Profile.rank.title, 34f, Ink, FontWeight.Black, spacing = 3f, center = true)
-        }
-        Box(at(131f, 840f, 508f, 24f).clip(RoundedCornerShape(12.dp)).background(Track)) {
-            Box(Modifier.fillMaxHeight().width((508f * Profile.rankProgress).dp).background(Gold))
-        }
-        val next = Profile.nextRank
-        Txt(
-            if (next != null) "${next.minWins - Profile.wins} wins to ${next.title}" else "TOP RANK",
-            30f, Soft, FontWeight.Medium, center = true, modifier = at(131f, 880f, 508f),
-        )
-
-        // Win rate (the ring is drawn behind these)
-        Txt(if (Profile.games == 0) "-" else "${Profile.winRate}%", 76f, Gold, FontWeight.Black, center = true, modifier = at(838f, 384f, 300f))
-        Txt("WIN RATE", 32f, Soft, FontWeight.Medium, spacing = 5f, center = true, modifier = at(838f, 600f, 300f))
-
-        // Games played, with the wins and losses bar
-        Box(at(1214f, 268f, 622f, 312f).clip(tileShape).background(TileBg).border(4.dp, Gold.copy(alpha = 0.5f), tileShape)) {
-            Txt("GAMES PLAYED", 32f, Soft, FontWeight.Medium, spacing = 3f, modifier = at(44f, 32f, 534f))
-            FitTxt(Profile.games.toString(), 100f, Gold, FontWeight.Black, modifier = at(44f, 78f, 534f))
-            Box(at(44f, 222f, 534f, 34f).clip(RoundedCornerShape(17.dp)).background(if (Profile.games == 0) Track else LossRed)) {
-                Box(Modifier.fillMaxHeight().width((534f * rate).dp).background(Gold))
-            }
-            Txt("${Profile.wins} wins", 30f, Gold, FontWeight.Bold, modifier = at(44f, 266f, 260f))
-            Box(at(318f, 266f, 260f, 40f), contentAlignment = Alignment.CenterEnd) {
-                Txt("${Profile.losses} losses", 30f, Color(0xFFF09595), FontWeight.Bold)
-            }
-        }
-
-        // Best streak
-        Box(at(762f, 680f, 497f, 260f).clip(tileShape).background(TileBg).border(4.dp, Gold.copy(alpha = 0.5f), tileShape)) {
-            Txt("BEST STREAK", 30f, Soft, FontWeight.Medium, spacing = 3f, modifier = at(112f, 40f, 360f))
-            Txt(Profile.bestStreak.toString(), 110f, Gold, FontWeight.Black, modifier = at(44f, 110f, 200f))
-            Txt("wins in a row", 30f, Soft, FontWeight.Medium, modifier = at(44f + 64f * Profile.bestStreak.toString().length + 24f, 180f, 300f))
-        }
-
-        // Time played
-        Box(at(1304f, 680f, 532f, 260f).clip(tileShape).background(TileBg).border(4.dp, Gold.copy(alpha = 0.5f), tileShape)) {
-            Txt("TIME PLAYED", 30f, Soft, FontWeight.Medium, spacing = 3f, modifier = at(112f, 40f, 360f))
-            FitTxt(Profile.formatTime(Profile.totalMs(now)), 76f, Gold, FontWeight.Black, modifier = at(44f, 122f, 444f))
-        }
-
+        // Back (top right)
         val backShape = RoundedCornerShape(14.dp)
         Box(
-            at(40f, 1012f, 200f, 58f).clip(backShape)
+            at(1680f, 19f, 200f, 58f).clip(backShape)
                 .border(if (backFocus) 5.dp else 2.dp, if (backFocus) Color.White else Gold.copy(alpha = 0.6f), backShape)
                 .onFocusChanged { backFocus = it.isFocused }
                 .clickable { SoundFx.click(); onClose() },
             contentAlignment = Alignment.Center,
         ) { Txt("< BACK", 28f, Gold, FontWeight.Black, center = true) }
+
+        // Two cards peek out from behind the picture frame
+        if (ace != null) Image(ace, null, at(50f, 290f, 220f, 308f).graphicsLayer { rotationZ = -14f }, contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Low)
+        if (king != null) Image(king, null, at(390f, 290f, 220f, 308f).graphicsLayer { rotationZ = 13f }, contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Low)
+
+        // The big framed picture (press to change it)
+        Box(
+            at(120f, 180f, 420f, 560f).clip(avShape).background(Color(0xFF3A2F6B))
+                .border(if (avFocus) 14.dp else 10.dp, if (avFocus) Color.White else Gold, avShape)
+                .focusRequester(first)
+                .onFocusChanged { avFocus = it.isFocused }
+                .clickable { SoundFx.click(); pickPhoto() },
+        ) { Portrait(YOU, Modifier.fillMaxSize()) }
+        Box(at(96f, 160f, 80f, 80f).clip(RoundedCornerShape(40.dp)).background(Gold).border(6.dp, Band, RoundedCornerShape(40.dp)), contentAlignment = Alignment.Center) {
+            Txt("+", 58f, Ink, FontWeight.Black, center = true)
+        }
+        Box(at(470f, 690f, 100f, 100f).clip(RoundedCornerShape(50.dp)).background(Gold).border(8.dp, Band, RoundedCornerShape(50.dp)), contentAlignment = Alignment.Center) {
+            Txt("★", 52f, Ink, FontWeight.Black, center = true)
+        }
+        Txt("OK: change picture", 28f, Soft, FontWeight.Medium, center = true, modifier = at(0f, 850f, 660f))
+
+        // The name (press to type a new one)
+        Box(
+            at(720f, 130f, 1140f, 120f).clip(nameShape).background(TileBg)
+                .border(if (nameFocus) 6.dp else 3.dp, if (nameFocus) Color.White else Gold.copy(alpha = 0.7f), nameShape)
+                .onFocusChanged { nameFocus = it.isFocused }
+                .clickable { SoundFx.click(); askName(ctx) },
+        ) {
+            FitTxt(Profile.username, 84f, Cream, FontWeight.Black, modifier = at(40f, 12f, 780f))
+            Txt("EDIT NAME", 28f, Gold, FontWeight.Black, spacing = 3f, modifier = at(880f, 42f, 220f))
+        }
+
+        // Rank and the way to the next one
+        val pill = RoundedCornerShape(35.dp)
+        Box(at(720f, 285f, 280f, 70f).clip(pill).background(Gold), contentAlignment = Alignment.Center) {
+            Txt(Profile.rank.title, 34f, Ink, FontWeight.Black, spacing = 3f, center = true)
+        }
+        Box(at(1030f, 310f, 460f, 24f).clip(RoundedCornerShape(12.dp)).background(Track)) {
+            Box(Modifier.fillMaxHeight().width((460f * Profile.rankProgress).dp).background(Gold))
+        }
+        val next = Profile.nextRank
+        Txt(
+            if (next != null) "${next.minWins - Profile.wins} wins to ${next.title}" else "TOP RANK",
+            28f, Soft, FontWeight.Medium, modifier = at(1520f, 304f, 340f),
+        )
+
+        // Win rate, with the wins and losses bar
+        Box(at(720f, 390f, 560f, 280f).clip(tileShape).background(TileBg).border(4.dp, Gold.copy(alpha = 0.5f), tileShape)) {
+            Txt("WIN RATE", 30f, Soft, FontWeight.Medium, spacing = 3f, modifier = at(40f, 28f, 480f))
+            FitTxt(if (Profile.games == 0) "-" else "${Profile.winRate}%", 110f, Gold, FontWeight.Black, modifier = at(40f, 70f, 480f))
+            Box(at(40f, 196f, 480f, 26f).clip(RoundedCornerShape(13.dp)).background(if (Profile.games == 0) Track else LossRed)) {
+                Box(Modifier.fillMaxHeight().width((480f * rate).dp).background(Gold))
+            }
+            Txt("${Profile.wins} wins", 28f, Gold, FontWeight.Bold, modifier = at(40f, 232f, 240f))
+            Box(at(280f, 232f, 240f, 40f), contentAlignment = Alignment.CenterEnd) {
+                Txt("${Profile.losses} losses", 28f, Color(0xFFF09595), FontWeight.Bold)
+            }
+        }
+
+        // Games played
+        Box(at(1300f, 390f, 560f, 280f).clip(tileShape).background(TileBg).border(4.dp, Gold.copy(alpha = 0.5f), tileShape)) {
+            Txt("GAMES PLAYED", 30f, Soft, FontWeight.Medium, spacing = 3f, modifier = at(40f, 28f, 480f))
+            FitTxt(Profile.games.toString(), 140f, Gold, FontWeight.Black, modifier = at(40f, 90f, 480f))
+        }
+
+        // Best streak
+        Box(at(720f, 700f, 560f, 280f).clip(tileShape).background(TileBg).border(4.dp, Gold.copy(alpha = 0.5f), tileShape)) {
+            Txt("BEST STREAK", 30f, Soft, FontWeight.Medium, spacing = 3f, modifier = at(40f, 28f, 480f))
+            Txt(Profile.bestStreak.toString(), 140f, Gold, FontWeight.Black, modifier = at(40f, 90f, 200f))
+            Txt("wins in a row", 30f, Soft, FontWeight.Medium, modifier = at(40f + 80f * Profile.bestStreak.toString().length + 24f, 172f, 300f))
+        }
+
+        // Time played
+        Box(at(1300f, 700f, 560f, 280f).clip(tileShape).background(TileBg).border(4.dp, Gold.copy(alpha = 0.5f), tileShape)) {
+            Txt("TIME PLAYED", 30f, Soft, FontWeight.Medium, spacing = 3f, modifier = at(40f, 28f, 480f))
+            FitTxt(Profile.formatTime(Profile.totalMs(now)), 84f, Gold, FontWeight.Black, modifier = at(40f, 110f, 480f))
+        }
+
         Box(at(900f, 1021f, 930f, 40f), contentAlignment = Alignment.CenterEnd) {
             Txt("D-pad: move  ·  OK: change picture or name  ·  Back: close", 24f, Cream, FontWeight.Medium)
         }
