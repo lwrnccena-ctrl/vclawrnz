@@ -241,7 +241,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
             )
             if ((atMenu || betting) && !settingsOpen && !profileOpen) ProfileButton { profileOpen = true }
             ProfileScreen(open = profileOpen && (atMenu || betting), onClose = { profileOpen = false })
-            SettingsScreen(open = settingsOpen && atMenu, onProfile = { settingsOpen = false; profileOpen = true })
+            SettingsScreen(open = settingsOpen && atMenu, onProfile = { settingsOpen = false; profileOpen = true }, onClose = { settingsOpen = false })
             for (f in s.fx.toList()) key(f.id) { FxView(f, s) }
             Banner(s)
             TrialClock(vm)
