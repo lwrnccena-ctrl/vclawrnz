@@ -398,6 +398,18 @@ internal fun Txt(
     )
 }
 
+/** One-line text that shrinks until it fits the room it is given (a big balance in its pill), instead of wrapping to a second line. */
+@Composable
+internal fun FitTxt(text: String, size: Float, color: Color = Cream, weight: FontWeight = FontWeight.Bold, modifier: Modifier = Modifier) {
+    var sz by remember(text, size) { mutableStateOf(size) }
+    BasicText(
+        text, modifier,
+        style = TextStyle(color = color, fontSize = sz.sp, fontWeight = weight),
+        maxLines = 1, softWrap = false,
+        onTextLayout = { if (it.didOverflowWidth && sz > 12f) sz = (sz * 0.92f).coerceAtLeast(12f) },
+    )
+}
+
 @Composable
 private fun Panel(x: Float, y: Float, w: Float, h: Float, brush: Brush, border: Color? = null, a: Float = 1f) {
     Box(
@@ -1020,7 +1032,7 @@ private fun Hud(vm: TableViewModel, onQuit: () -> Unit, betting: Boolean, t: () 
     ) {
         ChipIcon(38.dp)
         Spacer(Modifier.width(12.dp))
-        Txt(fmt(if (betting) vm.balance() else s.chips), 42f, Gold, FontWeight.Black)
+        FitTxt(fmt(if (betting) vm.balance() else s.chips), 42f, Gold, FontWeight.Black)
     }
     // Your coins (a rare currency: 1 coin swaps for 100,000 chips on the main page), in a pill beside the balance.
     Row(
@@ -1030,7 +1042,7 @@ private fun Hud(vm: TableViewModel, onQuit: () -> Unit, betting: Boolean, t: () 
     ) {
         CoinIcon(52.dp)
         Spacer(Modifier.width(12.dp))
-        Txt(fmt(vm.coins), 42f, Gold, FontWeight.Black)
+        FitTxt(fmt(vm.coins), 42f, Gold, FontWeight.Black)
     }
     // The number-key buttons come in last.
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = seg(t(), 0.7f, 0.9f) }) {

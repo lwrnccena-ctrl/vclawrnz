@@ -190,7 +190,7 @@ internal fun ModePicker(
             fan.forEachIndexed { i, c ->
                 FloatCard(
                     tileClock, cycles = 5, phase = i * 0.33f, baseRot = (i - 1) * 9f, sway = 3f, bob = 10f,
-                    modifier = Modifier.offset((95 + i * 70).dp, (22 + (if (i == 1) -8 else 4)).dp), card = c,
+                    modifier = Modifier.offset((225 + i * 70).dp, (22 + (if (i == 1) -8 else 4)).dp), card = c,
                 )
             }
         }
@@ -204,7 +204,7 @@ internal fun ModePicker(
             jokers.forEachIndexed { i, c ->
                 FloatCard(
                     tileClock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -8f else 8f, sway = if (i == 0) 3f else -3f, bob = 12f,
-                    modifier = Modifier.offset((135 + i * 100).dp, (22 + (if (i == 0) 4 else -8)).dp), card = c,
+                    modifier = Modifier.offset((240 + i * 100).dp, (22 + (if (i == 0) 4 else -8)).dp), card = c,
                 )
             }
         }
