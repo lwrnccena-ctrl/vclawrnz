@@ -20,11 +20,15 @@ internal object CardArt {
 
     fun init(ctx: Context) { assets = ctx.applicationContext.assets }
 
-    private fun load(name: String): ImageBitmap? {
-        synchronized(this) { cache[name]?.let { return it } }
-        val bmp = try { assets?.open("cards/$name")?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() } } catch (_: Throwable) { null } ?: return null
-        return synchronized(this) { cache.getOrPut(name) { bmp } }
+    private fun load(name: String, dir: String = "cards"): ImageBitmap? {
+        val key = "$dir/$name"
+        synchronized(this) { cache[key]?.let { return it } }
+        val bmp = try { assets?.open("$dir/$name")?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() } } catch (_: Throwable) { null } ?: return null
+        return synchronized(this) { cache.getOrPut(key) { bmp } }
     }
+
+    /** The green felt of the table (gradient, woven texture, stitches, faint casino name) as one picture, or null if it is missing. */
+    fun felt(): ImageBitmap? = load("felt.png", "table")
 
     /** A card face. [blank] is the joker without its JOKER letters (the game writes the card it stands for on top). */
     fun face(card: Card, blank: Boolean = false): ImageBitmap? =
@@ -35,6 +39,7 @@ internal object CardArt {
 
     /** Loads every picture now (the loading screen calls this), so nothing is decoded during a game. */
     fun prewarm() {
+        felt()
         for (s in STAKES) back(s)
         for (suit in Suit.values()) for (rank in Rank.values()) {
             val joker = rank == Rank.JOKER

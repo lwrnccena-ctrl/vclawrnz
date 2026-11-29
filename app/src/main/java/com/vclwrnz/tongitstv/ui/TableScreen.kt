@@ -621,17 +621,24 @@ private fun Backdrop(s: TableState, mode: GameMode?, stake: Int, t: () -> Float,
     // The green table: it rises from behind your bar when PLAY is pressed.
     Box(Modifier.fillMaxSize().graphicsLayer { translationY = (1f - ease(seg(t(), 0f, 0.5f))) * 400f * density }) {
         sides(590f, 385f, feltBrush)
-        Panel(0f, 590f, 1920f, 385f, feltBrush)
-        if (weave) {
-            sides(590f, 385f, WeaveTexture)
-            Panel(0f, 590f, 1920f, 385f, WeaveTexture)
-        }
-        StitchEdge()
-        sides(588f, 4f, SolidColor(edge))
-        Panel(0f, 588f, 1920f, 4f, SolidColor(edge))
-        // The casino name, faint, in the middle of the green table (behind your cards).
-        Box(at(0f, 722f, 1920f, 120f).alpha(0.10f), contentAlignment = Alignment.Center) {
-            Txt("LWRNZ CASINO", 96f, Gold, FontWeight.Black, serif = true, spacing = 14f)
+        val feltArt = remember { CardArt.felt() }   // the felt with its weave, stitches and faint casino name: one ready-made picture
+        if (feltArt != null) {
+            Box(at(0f, 590f, 1920f, 385f).drawBehind { drawImage(feltArt, dstSize = androidx.compose.ui.unit.IntSize(size.width.roundToInt(), size.height.roundToInt())) })
+            sides(588f, 4f, SolidColor(edge))
+            Panel(0f, 588f, 1920f, 4f, SolidColor(edge))
+        } else {
+            Panel(0f, 590f, 1920f, 385f, feltBrush)
+            if (weave) {
+                sides(590f, 385f, WeaveTexture)
+                Panel(0f, 590f, 1920f, 385f, WeaveTexture)
+            }
+            StitchEdge()
+            sides(588f, 4f, SolidColor(edge))
+            Panel(0f, 588f, 1920f, 4f, SolidColor(edge))
+            // The casino name, faint, in the middle of the green table (behind your cards).
+            Box(at(0f, 722f, 1920f, 120f).alpha(0.10f), contentAlignment = Alignment.Center) {
+                Txt("LWRNZ CASINO", 96f, Gold, FontWeight.Black, serif = true, spacing = 14f)
+            }
         }
         sides(590f, 385f, yellow, gh)
         Panel(0f, 590f, 1920f, 385f, yellow, a = gh)
