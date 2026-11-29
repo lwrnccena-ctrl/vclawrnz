@@ -143,11 +143,12 @@ internal const val SLIDE_DIST = 2500f
 @Composable
 internal fun ModePicker(
     active: Boolean, slide: () -> Float, focus: Int, settingsOpen: Boolean, onSettings: () -> Unit, onPick: (GameMode) -> Unit,
-    coins: Int = 0, onSwap: () -> Unit = {},
+    coins: Int = 0, onSwap: () -> Unit = {}, trialRecord: String = "",
 ) {
     val density = LocalDensity.current.density
     val classicFocus = remember { FocusRequester() }
     val jokerFocus = remember { FocusRequester() }
+    val timeFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
     val hintAlpha by animateFloatAsState(if (settingsOpen) 0f else 1f, tween(200), label = "hintAlpha")
     val liveClock: State<Float> = rememberInfiniteTransition(label = "menu").animateFloat(
@@ -157,12 +158,12 @@ internal fun ModePicker(
     val clock: State<Float> = if (GameSettings.lowGraphics) remember { mutableStateOf(0f) } else liveClock
     // The tiles and their fan cards are pictures, so they move in low graphics too (moving a picture is cheap). Only if every picture is
     // there; otherwise they are drawn by code and follow the graphics setting like before.
-    val picsReady = listOf("tile_classic", "tile_classic_f", "tile_joker", "tile_joker_f", "card_ace_spades", "card_king_hearts", "card_queen_clubs", "card_joker_spades", "card_joker_hearts")
+    val picsReady = listOf("tile_classic", "tile_classic_f", "tile_joker", "tile_joker_f", "card_ace_spades", "card_king_hearts", "card_queen_clubs", "card_joker_spades", "card_joker_hearts", "tile_time", "tile_time_f")
         .map { rememberTileArt(it) != null }.all { it }
     val tileClock: State<Float> = if (picsReady) liveClock else clock
     LaunchedEffect(active) {
         if (active) {
-            val target = when (focus) { 1 -> jokerFocus; 2 -> settingsFocus; else -> classicFocus }
+            val target = when (focus) { 1 -> jokerFocus; 2 -> timeFocus; 3 -> settingsFocus; else -> classicFocus }
             repeat(10) { try { target.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) } }
         }
     }
@@ -179,7 +180,7 @@ internal fun ModePicker(
         ScatterCard(clock, 1735f, 760f, 9f, 2, 0.25f, Card(Rank.TEN, Suit.SPADES))
         ScatterCard(clock, 1330f, 800f, 8f, 3, 0.60f, Card(Rank.FIVE, Suit.DIAMONDS))
         ModeCard(
-            x = 230f, y = 345f, mode = GameMode.CLASSIC,
+            x = 16f, y = 345f, mode = GameMode.CLASSIC, scale = 0.8f,
             tagline = "THE TRADITIONAL GAME",
             lines = listOf("52 cards, no jokers", "Sets and runs, sapaw, fight, Tongits"),
             clock = tileClock, focusRequester = classicFocus, onPick = onPick,
@@ -194,7 +195,7 @@ internal fun ModePicker(
             }
         }
         ModeCard(
-            x = 1010f, y = 345f, mode = GameMode.JOKER_SAGA,
+            x = 620f, y = 345f, mode = GameMode.JOKER_SAGA, scale = 0.8f,
             tagline = "TWO JOKERS JOIN THE DECK",
             lines = listOf("54 cards: 2 jokers", "Jokers are wild in your hand, never dropped"),
             clock = tileClock, focusRequester = jokerFocus, onPick = onPick,
@@ -204,6 +205,22 @@ internal fun ModePicker(
                 FloatCard(
                     tileClock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -8f else 8f, sway = if (i == 0) 3f else -3f, bob = 12f,
                     modifier = Modifier.offset((135 + i * 100).dp, (22 + (if (i == 0) 4 else -8)).dp), card = c,
+                )
+            }
+        }
+        ModeCard(
+            x = 1224f, y = 345f, mode = GameMode.TIME_TRIAL, scale = 0.8f,
+            tagline = "BEAT THE CLOCK",
+            lines = listOf("15 sec a turn, the clock shrinks"),
+            extra = trialRecord,
+            clock = tileClock, focusRequester = timeFocus, onPick = onPick,
+        ) {
+            // The stopwatch is in the picture; two cards float beside it.
+            val duo = listOf(Card(Rank.ACE, Suit.SPADES), Card(Rank.KING, Suit.HEARTS))
+            duo.forEachIndexed { i, c ->
+                FloatCard(
+                    tileClock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -7f else 9f, sway = if (i == 0) 3f else -3f, bob = 10f,
+                    modifier = Modifier.offset((345 + i * 105).dp, (22 + (if (i == 0) 6 else -6)).dp), card = c,
                 )
             }
         }
@@ -261,12 +278,13 @@ private fun SettingsButton(focusRequester: FocusRequester, onOpen: () -> Unit) {
 @Composable
 private fun ModeCard(
     x: Float, y: Float, mode: GameMode, tagline: String, lines: List<String>,
-    clock: State<Float>, focusRequester: FocusRequester?, onPick: (GameMode) -> Unit, art: @Composable () -> Unit,
+    clock: State<Float>, focusRequester: FocusRequester?, onPick: (GameMode) -> Unit,
+    scale: Float = 1f, extra: String? = null, art: @Composable () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     // The whole tile (slab, shadow, border and all its text) is a picture, one for the normal and one for the focused look
     // (assets/tiles/tile_classic.png, tile_classic_f.png, tile_joker.png, tile_joker_f.png). The old drawn tile is only the fallback.
-    val tileName = if (mode == GameMode.CLASSIC) "tile_classic" else "tile_joker"
+    val tileName = when (mode) { GameMode.CLASSIC -> "tile_classic"; GameMode.JOKER_SAGA -> "tile_joker"; GameMode.TIME_TRIAL -> "tile_time" }
     val pic = rememberTileArt(tileName)
     val picFocus = rememberTileArt(tileName + "_f")
     val lift = animateFloatAsState(if (focused) 1f else 0f, tween(180, easing = FastOutSlowInEasing), label = "lift")
@@ -276,7 +294,7 @@ private fun ModeCard(
             val l = lift.value
             val hover = 10f * (0.5f + 0.5f * wave(clock.value, 4, 0f)) * l
             translationY = -(14f * l + hover).dp.toPx()
-            scaleX = 1f + 0.05f * l; scaleY = 1f + 0.05f * l
+            scaleX = scale * (1f + 0.05f * l); scaleY = scale * (1f + 0.05f * l)
         }
     ) {
         // Gold glow that pulses while focused.
@@ -290,6 +308,7 @@ private fun ModeCard(
                 contentScale = androidx.compose.ui.layout.ContentScale.FillBounds, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
             )
             Box(at(0f, 20f, 680f, 200f)) { art() }   // the fan: pictures of cards that float and sway
+            if (extra != null) Txt(extra, 27f, Gold, FontWeight.Black, center = true, modifier = at(30f, 442f, 620f))   // the records (Time Trial)
             Box(   // the tile's touch and focus area; everything you see is in the pictures
                 Modifier.size(680.dp, 520.dp).clip(shape)
                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
@@ -321,6 +340,7 @@ private fun ModeCard(
             lines.forEachIndexed { i, l ->
                 Txt(l, 27f, Cream, FontWeight.Medium, center = true, modifier = at(30f, 398f + i * 44f, 620f))
             }
+            if (extra != null) Txt(extra, 27f, Gold, FontWeight.Black, center = true, modifier = at(30f, 442f, 620f))
         }
     }
 }

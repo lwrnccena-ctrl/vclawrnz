@@ -3,7 +3,7 @@
 #   card_<rank>_<suit>.png: the floating cards of the fans, each with its cast shadow and edge
 # The game moves these pictures (float, sway, lift) and does no text layout or shape drawing for them.
 # Run from the project root:  python tools/make_tiles.py app/src/main/assets
-import os, sys
+import os, sys, math
 from PIL import Image, ImageDraw, ImageFont, ImageChops
 SS = 3
 W, H = 680, 520            # the slab
@@ -39,7 +39,7 @@ def solid(size, rgb, alpha, m):
     layer.putalpha(m.point(lambda v: v * alpha // 255))
     return layer
 
-def tile(path, title, tagline, lines, focused):
+def tile(path, title, tagline, lines, focused, deco=None):
     size = (CW, CH)
     img = Image.new("RGBA", (CW*SS, CH*SS), (0, 0, 0, 0))
     img = Image.alpha_composite(img, solid(size, (0, 0, 0), round(255 * (0.30 if focused else 0.45)), mask(size, (14, 34, 14+W, 34+H), 22)))   # cast shadow
@@ -65,7 +65,27 @@ def tile(path, title, tagline, lines, focused):
     text(title, 253, 64, 900, DK2, 4); text(title, 250, 64, 900, GOLD, 4)
     text(tagline, 336, 26, 700, CREAM, 3)
     for i, l in enumerate(lines): text(l, 398 + i*44, 27, 500, CREAM)
+    if deco: deco(img)
     save(img.resize((CW, CH), Image.LANCZOS), path)
+
+def stopwatch(img):
+    # Time Trial tile: a gold stopwatch on the left of the slab (the floating cards sit on its right)
+    d = ImageDraw.Draw(img)
+    cx, cy, r = 190, 142, 72
+    p = lambda v: round(v * SS)
+    d.rounded_rectangle([p(cx-12), p(cy-r-26), p(cx+12), p(cy-r-4)], p(4), fill=DK + (255,))             # the crown's stem
+    d.rounded_rectangle([p(cx-22), p(cy-r-36), p(cx+22), p(cy-r-24)], p(5), fill=GOLD + (255,))          # the crown's button
+    d.ellipse([p(cx-r-6), p(cy-r-6), p(cx+r+6), p(cy+r+6)], fill=DK2 + (255,))                           # case edge
+    d.ellipse([p(cx-r), p(cy-r), p(cx+r), p(cy+r)], fill=GOLD + (255,))                                  # case
+    d.ellipse([p(cx-r+9), p(cy-r+9), p(cx+r-9), p(cy+r-9)], fill=CREAM + (255,))                         # face
+    d.pieslice([p(cx-r+16), p(cy-r+16), p(cx+r-16), p(cy+r-16)], -90, 10, fill=(0xE5, 0x48, 0x4D, 255))   # the time that ran out
+    for i in range(12):
+        a = math.radians(i * 30); r1 = r - 14; r2 = r - (26 if i % 3 == 0 else 21)
+        d.line([p(cx + r1*math.sin(a)), p(cy - r1*math.cos(a)), p(cx + r2*math.sin(a)), p(cy - r2*math.cos(a))], fill=DK2 + (255,), width=p(3 if i % 3 == 0 else 2))
+    a = math.radians(10)
+    d.line([p(cx), p(cy), p(cx + 50*math.sin(a)), p(cy - 50*math.cos(a))], fill=BG + (255,), width=p(4))   # the hand
+    d.ellipse([p(cx-6), p(cy-6), p(cx+6), p(cy+6)], fill=BG + (255,))                                    # the hub
+
 
 def sprite(path, face_png):
     size = (120, 168)
@@ -84,10 +104,11 @@ def save(im, path):
 
 assets = sys.argv[1] if len(sys.argv) > 1 else "app/src/main/assets"
 out = os.path.join(assets, "tiles")
-TILES = [("classic", "CLASSIC", "THE TRADITIONAL GAME", ["52 cards, no jokers", "Sets and runs, sapaw, fight, Tongits"]),
-         ("joker", "JOKER SAGA", "TWO JOKERS JOIN THE DECK", ["54 cards: 2 jokers", "Jokers are wild in your hand, never dropped"])]
-for name, title, tag, lines in TILES:
-    tile(os.path.join(out, "tile_%s.png" % name), title, tag, lines, False)
-    tile(os.path.join(out, "tile_%s_f.png" % name), title, tag, lines, True)
+TILES = [("classic", "CLASSIC", "THE TRADITIONAL GAME", ["52 cards, no jokers", "Sets and runs, sapaw, fight, Tongits"], None),
+         ("joker", "JOKER SAGA", "TWO JOKERS JOIN THE DECK", ["54 cards: 2 jokers", "Jokers are wild in your hand, never dropped"], None),
+         ("time", "TIME TRIAL", "BEAT THE CLOCK", ["15 sec a turn, the clock shrinks"], stopwatch)]   # its records line is drawn by the game under this text
+for name, title, tag, lines, deco in TILES:
+    tile(os.path.join(out, "tile_%s.png" % name), title, tag, lines, False, deco)
+    tile(os.path.join(out, "tile_%s_f.png" % name), title, tag, lines, True, deco)
 for c in ("ace_spades", "king_hearts", "queen_clubs", "joker_spades", "joker_hearts"):
     sprite(os.path.join(out, "card_%s.png" % c), os.path.join(assets, "cards", c + ".png"))

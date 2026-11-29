@@ -48,6 +48,19 @@ const val VERY_HARD_FROM = 500000
 const val SUPREME_FROM = 50000000
 /** After this many rounds played (counted across launches) the on-screen hint texts disappear for good. */
 const val HINT_ROUNDS = 10
+/** Time Trial: seconds you get for a turn at the start of a round. Every 3 of your turns the clock loses 1 second, down to TRIAL_MIN_SECONDS. */
+const val TRIAL_TURN_SECONDS = 15
+const val TRIAL_MIN_SECONDS = 7
+/** Time Trial: a timeout costs this percent of the stake, paid into the Hitter's Pot (the game then plays the turn for you). */
+const val TRIAL_FINE_PERCENT = 10
+/** Time Trial: freezes per round (key 9, or tap the clock), and how long each one stops your clock. */
+const val TRIAL_FREEZES = 2
+const val TRIAL_FREEZE_SECONDS = 5f
+/** Time Trial: seconds you get to answer a fight (a timeout folds). */
+const val TRIAL_FIGHT_SECONDS = 10f
+/** Time Trial: a turn finished with at least this share of its clock left builds the hot streak (x1.1 per step, up to TRIAL_MAX_STREAK steps = x1.5). */
+const val TRIAL_STREAK_SHARE = 0.5f
+const val TRIAL_MAX_STREAK = 5
 /** Burned (no meld when the deck ran out): you pay the round winner this many times the stake. */
 const val BURN_RATIO = 5
 /** The characters who sit at hard tables. */
@@ -221,6 +234,16 @@ class TableState(val human: Int = 0) {
     var justDealt = true
     var dealingNow by mutableStateOf(false)              // the deck is shown big while the cards are being dealt
     var countingCards by mutableStateOf(false)           // "Counting Cards" overlay while the round ends because the deck ran out
+    // ---- Time Trial (the clock itself runs in the view model)
+    var clockOn by mutableStateOf(false)                 // your turn clock is showing
+    var clockLeft by mutableStateOf(0f)                  // seconds left on it
+    var clockTotal by mutableStateOf(TRIAL_TURN_SECONDS.toFloat())   // how long this turn's clock is
+    var clockFrozen by mutableStateOf(0f)                // seconds of freeze left (the clock waits)
+    var freezes by mutableStateOf(TRIAL_FREEZES)         // freezes left this round
+    var streak by mutableStateOf(0)                      // quick turns in a row (a timeout resets it)
+    var challengeLeft by mutableStateOf(0f)              // seconds left to answer a fight (0 = no countdown)
+    var bestStreak by mutableStateOf(0)                  // records, saved between launches
+    var fastestWin by mutableStateOf(0)                  // seconds of a round you won, 0 = none yet
 
     fun reset() {
         for (i in 0..2) { aceCount[i] = 0; aceNet[i] = 0; kingCount[i] = 0; kingNet[i] = 0; quadCount[i] = 0; quadNet[i] = 0; fightNet[i] = 0; burnNet[i] = 0; potNet[i] = 0 }
@@ -228,6 +251,7 @@ class TableState(val human: Int = 0) {
         chat.clear(); sprites.clear(); melds.forEach { it.clear() }; dumped.clear(); selected.clear(); fresh.clear()
         stockCount = deckSize; countingCards = false; turn = 0; phase = Phase.DRAW; revealed = false; banner = null
         challenge = null; result = null; showDumped = false; seq = 0; justDealt = true; dealingNow = true; delta = 0; potCarried = false; hitWinner = -1; chipFlights.clear(); fx.clear(); sapawChoice = null; meldChoice = null; sapawedMelds.clear(); viewing = false; showDeck = false; stance.clear()
+        clockOn = false; clockFrozen = 0f; challengeLeft = 0f
     }
 
     /** On-screen rectangle of one exposed meld (same layout as [slots]). */
@@ -552,7 +576,11 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     private var controller = GameController(engine, TongitsTableUi(state, ::settle, ::willPayout), viewModelScope, humanIndex = 0, styleOf = { seat -> styleFor(state.cast[seat].name) })
     private var dealer = 0   // you start the first round
 
-    init { state.roundsPlayed = prefs.getInt("rounds_played", 0) }
+    init {
+        state.roundsPlayed = prefs.getInt("rounds_played", 0)
+        state.bestStreak = prefs.getInt("tt_best_streak", 0)
+        state.fastestWin = prefs.getInt("tt_fastest", 0)
+    }
 
     // ------------------------------------------------------------ coins
     /** Coins you own (saved). 1 coin = COIN_CHIPS chips; swap them on the main page. */
@@ -637,7 +665,11 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Classic keeps the original saved keys; Joker Saga has its own balance and pot. */
     private fun key(name: String) = keyFor(mode, name)
-    private fun keyFor(m: GameMode?, name: String) = if (m == GameMode.JOKER_SAGA) "${name}_joker" else name
+    private fun keyFor(m: GameMode?, name: String) = when (m) {
+        GameMode.JOKER_SAGA -> "${name}_joker"
+        GameMode.TIME_TRIAL -> "${name}_time"
+        else -> name
+    }
 
     /** The main page's pick comes first; the bet screen opens next, and the table after that. */
     var pendingMode by mutableStateOf<GameMode?>(null)
@@ -671,7 +703,14 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         state.stake = if (state.chips >= needFor(chosenStake)) chosenStake else stakeFor(state.chips)
         mode = m
         engine = TongitsEngine(players, jokers = m.jokers)
-        controller = GameController(engine, TongitsTableUi(state, ::settle, ::willPayout), viewModelScope, humanIndex = 0, styleOf = { seat -> styleFor(state.cast[seat].name) })
+        // Time Trial: the opponents think and move faster, so the table keeps up with your clock.
+        val trial = m == GameMode.TIME_TRIAL
+        controller = GameController(
+            engine, TongitsTableUi(state, ::settle, ::willPayout), viewModelScope, humanIndex = 0,
+            thinkMs = if (trial) 350L else 700L, stepMs = if (trial) 220L else 450L,
+            styleOf = { seat -> styleFor(state.cast[seat].name) },
+        )
+        state.streak = 0
         state.deckSize = if (m.jokers) 54 else 52
         // The two opponents picked on the bet screen sit down.
         val picked = opponents.mapNotNull { n -> (ROSTER + VIPS).firstOrNull { it.name == n } }.distinct().take(2)
@@ -720,6 +759,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     /** Back from the table to the main page. */
     fun exitToMenu() {
         controller.stop()
+        clockJob?.cancel(); state.clockOn = false; state.challengeLeft = 0f; state.streak = 0
         // Backed out of a dealt round before touching a card or making any move: the bet and the pot payment come back.
         if (state.anteHeld && !state.humanActed && state.result == null) {
             state.chips = satAdd(state.chips, state.stake + state.potAnte)
@@ -820,6 +860,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (state.chips < 0) state.chips = 0
         for (p in 1..2) if (state.oppChips[p] < 0) state.oppChips[p] = 0
+        if (mode == GameMode.TIME_TRIAL) trialSettle(youWon)
         // Burned (no meld when the deck ran out): each one pays the round winner BURN_RATIO x the stake, up to what they hold.
         for (p in r.burned) {
             val pay = minOf(state.stake * BURN_RATIO, if (p == state.human) state.chips else state.oppChips[p])
@@ -915,6 +956,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         }
         state.pot = satAdd(state.potCarry, state.potAnte * 3)   // carried Hitter's Pot + everyone's pot payment
         prefs.edit().putInt("bank", state.chips).apply()
+        startClock()
         controller.start(dealer)
     }
 
@@ -925,9 +967,144 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun act(a: Action) {
         viewModelScope.launch {
-            if (controller.submit(a)) { state.humanActed = true; state.selected.clear() } else flash("That move isn't allowed right now")
+            clockHold = true   // Time Trial: the clock waits while your move plays out
+            try {
+                if (controller.submit(a)) { state.humanActed = true; state.selected.clear() } else flash("That move isn't allowed right now")
+            } finally { clockHold = false }
         }
     }
+
+    // ------------------------------------------------------------ Time Trial
+    private var clockJob: kotlinx.coroutines.Job? = null
+    private var clockHold = false            // one of your moves (or the auto-play) is being played out: the clock waits
+    private var timedOut = false             // this turn ended because the clock ran out
+    private var myTurnsThisRound = 0
+    private var roundClockStartMs = 0L       // when your first clock of the round started (for FASTEST WIN)
+
+    /** Starts the clock loop for a new round (does nothing outside Time Trial). It watches the table; the engine is never touched here except through the controller. */
+    private fun startClock() {
+        clockJob?.cancel()
+        val s = state
+        s.clockOn = false; s.clockFrozen = 0f; s.challengeLeft = 0f; s.freezes = TRIAL_FREEZES
+        myTurnsThisRound = 0; roundClockStartMs = 0L; timedOut = false; clockHold = false
+        if (mode != GameMode.TIME_TRIAL) return
+        clockJob = viewModelScope.launch {
+            var wasMine = false
+            var wasAsked = false
+            while (true) {
+                delay(100)
+                // A fight waits for your answer: 10 seconds, then you fold.
+                val asked = s.challenge != null && s.result == null
+                if (asked) {
+                    if (!wasAsked) s.challengeLeft = TRIAL_FIGHT_SECONDS
+                    s.challengeLeft -= 0.1f
+                    if (s.challengeLeft <= 0f) { s.challengeLeft = 0f; flash("Out of time: you fold"); answerChallenge(false) }
+                } else s.challengeLeft = 0f
+                wasAsked = asked
+                // Your turn clock.
+                val mine = s.turn == s.human && s.revealed && !s.dealingNow && s.result == null && s.challenge == null
+                if (mine && !wasMine) {   // your turn just began
+                    myTurnsThisRound++
+                    val secs = maxOf(TRIAL_MIN_SECONDS, TRIAL_TURN_SECONDS - (myTurnsThisRound - 1) / 3)   // the clock shrinks as the round goes on
+                    s.clockTotal = secs.toFloat(); s.clockLeft = secs.toFloat(); s.clockFrozen = 0f
+                    if (roundClockStartMs == 0L) roundClockStartMs = System.currentTimeMillis()
+                    timedOut = false
+                    s.clockOn = true
+                } else if (!mine && wasMine) {   // your turn is over
+                    s.clockOn = false
+                    if (!timedOut && s.clockLeft >= s.clockTotal * TRIAL_STREAK_SHARE) {
+                        s.streak++
+                        if (s.streak > s.bestStreak) {
+                            s.bestStreak = s.streak
+                            prefs.edit().putInt("tt_best_streak", s.streak).apply()
+                            if (s.streak >= 3) flash("NEW BEST STREAK: ${s.streak}")
+                        }
+                    }
+                }
+                if (mine) {
+                    if (s.clockFrozen > 0f) s.clockFrozen = maxOf(0f, s.clockFrozen - 0.1f)
+                    else if (!clockHold) {
+                        val before = s.clockLeft
+                        s.clockLeft = maxOf(0f, before - 0.1f)
+                        if (s.clockLeft <= 5f && before.toInt() != s.clockLeft.toInt() && s.clockLeft > 0f) SoundFx.click()   // a soft tick over the last 5 seconds
+                        if (s.clockLeft <= 0f) timeUp()
+                    }
+                }
+                wasMine = mine
+            }
+        }
+    }
+
+    /** The clock ran out: the fine goes into the Hitter's Pot, then the game plays your turn (draws if you hadn't, dumps your heaviest loose card). */
+    private fun timeUp() {
+        val s = state
+        clockHold = true; timedOut = true
+        s.streak = 0
+        s.selected.clear(); s.sapawChoice = null; s.meldChoice = null
+        viewModelScope.launch {
+            try {
+                val fine = minOf(maxOf(s.stake * TRIAL_FINE_PERCENT / 100, 1), s.chips)
+                if (fine > 0) {
+                    s.chips -= fine
+                    s.potCarry = satAdd(s.potCarry, fine); s.pot = satAdd(s.pot, fine)
+                    prefs.edit().putInt("bank", s.chips).putInt(key("pot_carry"), s.potCarry).apply()
+                }
+                flash("TIME'S UP: -$fine to the pot, the game plays for you")
+                s.humanActed = true
+                if (engine.current == s.human && engine.phase == Phase.DRAW) controller.submit(Action.DrawStock)
+                if (engine.current == s.human && engine.phase == Phase.ACT) {
+                    for (c in autoDiscardOrder()) {
+                        if (engine.current != s.human || engine.phase == Phase.GAME_OVER) break
+                        if (controller.submit(Action.Discard(c))) break
+                    }
+                }
+            } finally { clockHold = false }
+        }
+    }
+
+    /** The cards the game may dump for you, best first: not in a combo, not fitting a meld on the table, heaviest first. */
+    private fun autoDiscardOrder(): List<Card> {
+        val hand = players[state.human].hand.toList()
+        val inCombo = meldCandidates(hand).flatten().toSet()
+        val sapawable = if (GameSettings.mandatorySapaw) hand.filter { c -> players.any { p -> p.melds.any { it.canSapaw(c) } } }.toSet() else emptySet()
+        return hand.sortedWith(compareBy<Card>({ it in sapawable }, { it in inCombo }).thenByDescending { it.points })
+    }
+
+    /** Key 9 (or a tap on the clock): stops your clock for TRIAL_FREEZE_SECONDS. TRIAL_FREEZES per round. */
+    fun freeze() {
+        val s = state
+        if (mode != GameMode.TIME_TRIAL || !s.clockOn || s.result != null) return
+        if (s.clockFrozen > 0f) return
+        if (s.freezes <= 0) { flash("No freezes left this round"); return }
+        s.freezes--; s.clockFrozen = TRIAL_FREEZE_SECONDS
+        flash("FREEZE: the clock waits ${TRIAL_FREEZE_SECONDS.toInt()} s  ·  ${s.freezes} left")
+    }
+
+    /** Hot streak bonus on a round you won, and the fastest-win record. Called from settle(). */
+    private fun trialSettle(youWon: Boolean) {
+        if (!youWon) return
+        val s = state
+        val level = minOf(s.streak, TRIAL_MAX_STREAK)
+        if (level > 0) {
+            val bonus = ((s.bet - s.stake).toLong() * level / 10L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()   // x1.1 per step on what you won
+            if (bonus > 0) {
+                s.chips = satAdd(s.chips, bonus); s.delta += bonus; s.seatDelta[0] += bonus
+                toast("HOT STREAK x1.$level  ·  +$bonus")
+            }
+        }
+        if (roundClockStartMs > 0L) {
+            val secs = ((System.currentTimeMillis() - roundClockStartMs) / 1000L).toInt().coerceAtLeast(1)
+            if (s.fastestWin == 0 || secs < s.fastestWin) {
+                s.fastestWin = secs
+                prefs.edit().putInt("tt_fastest", secs).apply()
+                flash("NEW FASTEST WIN: ${secs}s")
+            }
+        }
+    }
+
+    /** The records line on the Time Trial tile. */
+    fun trialRecordText(): String =
+        "BEST STREAK ${state.bestStreak}   ·   FASTEST WIN " + (if (state.fastestWin > 0) "${state.fastestWin}s" else "--")
 
     fun toggle(c: Card) { state.humanActed = true; SoundFx.select(); if (!state.selected.remove(c)) state.selected.add(c) }
     fun draw() = act(Action.DrawStock)
@@ -1082,6 +1259,10 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
             if (!Speech.enabled) Speech.stop()
             prefs.edit().putBoolean("voice", Speech.enabled).apply()
             flash(if (Speech.enabled) "Voices on" else "Voices off")
+            return true
+        }
+        if (keyCode == KeyEvent.KEYCODE_9 || keyCode == KeyEvent.KEYCODE_NUMPAD_9) {   // 9 = freeze the clock (Time Trial)
+            if (mode == GameMode.TIME_TRIAL) freeze()
             return true
         }
         val n = when (keyCode) {

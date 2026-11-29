@@ -117,7 +117,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     // slide out to the left and the bet selection slides in from the right (`slide` runs 0 -> 1).
     val atMenu = vm.mode == null && vm.pendingMode == null
     var chosen by remember { mutableStateOf(100) }   // opens on Las Vegas
-    var menuFocus by remember { mutableStateOf(0) }   // where D-pad focus lands on the main page: 0 Classic, 1 Joker Saga, 2 Settings
+    var menuFocus by remember { mutableStateOf(0) }   // where D-pad focus lands on the main page: 0 Classic, 1 Joker Saga, 2 Time Trial, 3 Settings
     var settingsOpen by remember { mutableStateOf(false) }
     val reveal = remember { Animatable(if (vm.mode != null && vm.pendingMode == null) 1f else 0f) }
     val t: () -> Float = remember { { reveal.value } }
@@ -228,9 +228,9 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
             }
             if (showMenu) ModePicker(
                 active = atMenu && !settingsOpen, slide = slideV, focus = menuFocus, settingsOpen = settingsOpen,
-                onSettings = { menuFocus = 2; settingsOpen = true },
-                onPick = { menuFocus = if (it == GameMode.JOKER_SAGA) 1 else 0; vm.choosePending(it) },
-                coins = vm.coins, onSwap = { vm.swapCoin() },
+                onSettings = { menuFocus = 3; settingsOpen = true },
+                onPick = { menuFocus = when (it) { GameMode.JOKER_SAGA -> 1; GameMode.TIME_TRIAL -> 2; else -> 0 }; vm.choosePending(it) },
+                coins = vm.coins, onSwap = { vm.swapCoin() }, trialRecord = vm.trialRecordText(),
             )
             if (showSelection) BetSelection(
                 chosen = chosen, balance = vm.balance(), active = betting, t = t, slide = slideV,
@@ -240,6 +240,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
             SettingsScreen(open = settingsOpen && atMenu)
             for (f in s.fx.toList()) key(f.id) { FxView(f, s) }
             Banner(s)
+            TrialClock(vm)
             CoinToast(vm)
             for (b in s.chipFlights.toList()) key(b.id) { ChipFlight(s, b) }
             DumpedOverlay(s)
@@ -1123,6 +1124,35 @@ private fun DiscardPile(s: TableState) {
 }
 
 /** The turn prompt sits in the dark lane above the deck, clear of every card. */
+/**
+ * Time Trial: your turn clock, a bar above the action buttons that drains as the seconds go (blue while frozen, red over the last
+ * 5 seconds), with the seconds left, your hot streak and the freezes you have. Press 9 or tap the bar to freeze the clock.
+ */
+@Composable
+private fun TrialClock(vm: TableViewModel) {
+    val s = vm.state
+    if (vm.mode != GameMode.TIME_TRIAL || !s.clockOn || s.result != null || s.viewing) return
+    val left = s.clockLeft.coerceAtLeast(0f)
+    val frozen = s.clockFrozen > 0f
+    val urgent = left <= 5f && !frozen
+    val frac = (left / s.clockTotal).coerceIn(0f, 1f)
+    val fill = when { frozen -> Color(0xFF7FD3FF); urgent -> Color(0xFFE5484D); else -> Gold }
+    val level = minOf(s.streak, TRIAL_MAX_STREAK)
+    val info = (if (level > 0) "HOT STREAK ${s.streak}  x1.$level" else "STREAK 0") + "     FREEZE x${s.freezes}" + (if (s.hintsVisible) "  (key 9)" else "")
+    val track = RoundedCornerShape(8.dp)
+    Box(Modifier.fillMaxSize().zIndex(150f)) {
+        Txt(String.format(java.util.Locale.US, "%.1f", left), 40f, if (urgent) Color(0xFFFF6B6B) else Cream, FontWeight.Black, modifier = at(700f, 934f, 160f))
+        Txt(info, 22f, if (frozen) Color(0xFF7FD3FF) else Gold, FontWeight.Black, modifier = at(880f, 946f, 950f))
+        Box(
+            at(700f, 984f, 1130f, 16f).clip(track).background(Color(0xFF2A0F18)).border(2.dp, fill.copy(alpha = 0.7f), track)
+                .focusProperties { canFocus = false }
+                .clickable { vm.freeze() }
+        ) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(frac).background(fill))
+        }
+    }
+}
+
 @Composable
 private fun Banner(s: TableState) {
     val b = s.banner ?: return
@@ -1984,6 +2014,10 @@ private fun ChallengeOverlay(vm: TableViewModel) {
                 Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
                     TvButton("CHALLENGE", Modifier.size(300.dp, 80.dp).focusRequester(fr), active = true) { vm.answerChallenge(true) }
                     TvButton("FOLD", Modifier.size(300.dp, 80.dp)) { vm.answerChallenge(false) }
+                }
+                if (s.challengeLeft > 0f) {   // Time Trial: no answer in time = fold
+                    Spacer(Modifier.height(20.dp))
+                    Txt("Fold in ${(s.challengeLeft + 0.99f).toInt()} s", 28f, Color(0xFFFF6B6B), FontWeight.Black)
                 }
             }
         }

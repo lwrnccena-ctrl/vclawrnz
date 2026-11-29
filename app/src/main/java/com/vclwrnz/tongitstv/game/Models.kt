@@ -13,10 +13,11 @@ enum class Rank(val label: String, val order: Int, val points: Int) {
     JOKER("JK", 14, 15)
 }
 
-/** The two ways to play: the traditional 52-card game, or Joker Saga (two jokers added to the deck). */
+/** The ways to play: the traditional 52-card game, Joker Saga (two jokers added to the deck), or Time Trial (52 cards, a clock on every turn). */
 enum class GameMode(val title: String, val jokers: Boolean) {
     CLASSIC("CLASSIC", false),
     JOKER_SAGA("JOKER SAGA", true),
+    TIME_TRIAL("TIME TRIAL", false),
 }
 
 data class Card(val rank: Rank, val suit: Suit) {

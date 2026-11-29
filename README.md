@@ -57,6 +57,16 @@ Every character plays differently (AiStyles in TongitsAi.kt; the style is not sh
 - Bogsie is a grandmother (lola). Her lines are all Tagalog and gentle (bogsieLines in Characters.kt). Her picture is assets/avatars/bogsie.jpg.
 - After a round: VIEW hides the result so you can see the whole table with everyone's hand open. The Bet and Hitter's Pot panels are hidden, and the dumped cards (oldest to latest) and the remaining deck are fanned out in two rows in the middle of the table; the last card of each row (latest dump / next draw) is pink. Back / RESULTS returns to the result.
 
+## Time Trial mode (third tile on the main page)
+- The main page now has three tiles: CLASSIC, JOKER SAGA and TIME TRIAL (52 cards, no jokers). The TIME TRIAL tile (assets/tiles/tile_time.png, drawn by tools/make_tiles.py) shows your BEST STREAK and FASTEST WIN. It has its own Hitter's Pot; the balance is shared like the other modes.
+- **Turn clock**: 15 seconds for your whole turn (draw and discard). The bar above the action buttons drains, goes red over the last 5 seconds and ticks softly. Every 3 of your turns in a round the clock loses 1 second, down to 7 (TRIAL_TURN_SECONDS / TRIAL_MIN_SECONDS in TableState.kt).
+- **Timeout**: the game plays the turn for you (draws if you had not, then dumps your heaviest card that is not in a combo and does not fit a meld) and you pay a fine of 10% of the stake into the Hitter's Pot (TRIAL_FINE_PERCENT). The round is never forfeited. A timeout also resets your hot streak.
+- **Freeze**: 2 per round. Key 9 (or tap the clock bar) stops your clock for 5 seconds; the bar turns blue.
+- **Hot streak**: every turn you finish with at least half of its clock left adds one step; when you win a round, what you won gets +10% per step (x1.1 ... x1.5, up to 5 steps).
+- **Fights**: when an opponent calls a fight you have 10 seconds to challenge or fold; no answer folds.
+- **Faster opponents**: they think and move faster in this mode (same difficulty as the bet).
+- **Records**: best streak and fastest win (seconds from your first clock of the round to the end) are saved between launches and shown on the tile.
+
 ## Settings
 - The SETTINGS button (main page, top right) opens a page of switches, saved between launches: Speech, Mandatory sapaw, Value of ace, Value of king, Value of 4 of a kind. D-pad up/down moves, OK switches, Back closes. Switching a value off means that bonus is neither counted nor paid at the end of a round; switching Mandatory sapaw off lets you (and the AI) discard a card that fits a meld.
 
