@@ -369,7 +369,7 @@ private fun NumPics(text: String, x: Float, y: Float) {
 
 /** A picture of the main page (assets/tiles/NAME.png), decoded once and kept; null if the file is missing. */
 @Composable
-private fun rememberTileArt(name: String): androidx.compose.ui.graphics.ImageBitmap? {
+internal fun rememberTileArt(name: String): androidx.compose.ui.graphics.ImageBitmap? {
     val ctx = LocalContext.current
     return remember(name) {
         var bmp = tileArt[name]
