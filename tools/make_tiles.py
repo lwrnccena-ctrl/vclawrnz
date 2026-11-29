@@ -68,6 +68,20 @@ def tile(path, title, tagline, lines, focused, deco=None):
     if deco: deco(img)
     save(img.resize((CW, CH), Image.LANCZOS), path)
 
+def records_labels(img):
+    # Time Trial tile: the two labels of the records line; the numbers are the pictures num_*.png placed by the game after them
+    d = ImageDraw.Draw(img); f = font(24*SS, 700)
+    for label, right in (("BEST STREAK", 300), ("FASTEST WIN", 545)):
+        d.text((right*SS - d.textlength(label, font=f), (442 + ASC*24)*SS), label, font=f, fill=CREAM + (255,), anchor="ls")
+
+def time_deco(img):
+    stopwatch(img); records_labels(img)
+
+def numeral(path, ch):
+    img = Image.new("RGBA", (18*SS, 34*SS), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
+    d.text((9*SS, 26*SS), ch, font=font(24*SS, 900), fill=GOLD + (255,), anchor="ms")
+    save(img.resize((18, 34), Image.LANCZOS), path)
+
 def stopwatch(img):
     # Time Trial tile: a gold stopwatch on the left of the slab (the floating cards sit on its right)
     d = ImageDraw.Draw(img)
@@ -106,9 +120,11 @@ assets = sys.argv[1] if len(sys.argv) > 1 else "app/src/main/assets"
 out = os.path.join(assets, "tiles")
 TILES = [("classic", "CLASSIC", "THE TRADITIONAL GAME", ["52 cards, no jokers", "Sets and runs, sapaw, fight, Tongits"], None),
          ("joker", "JOKER SAGA", "TWO JOKERS JOIN THE DECK", ["54 cards: 2 jokers", "Jokers are wild in your hand, never dropped"], None),
-         ("time", "TIME TRIAL", "BEAT THE CLOCK", ["15 sec a turn, the clock shrinks"], stopwatch)]   # its records line is drawn by the game under this text
+         ("time", "TIME TRIAL", "BEAT THE CLOCK", ["15 sec a turn, the clock shrinks"], time_deco)]   # records line: labels here, numbers are num_*.png
 for name, title, tag, lines, deco in TILES:
     tile(os.path.join(out, "tile_%s.png" % name), title, tag, lines, False, deco)
     tile(os.path.join(out, "tile_%s_f.png" % name), title, tag, lines, True, deco)
 for c in ("ace_spades", "king_hearts", "queen_clubs", "joker_spades", "joker_hearts"):
     sprite(os.path.join(out, "card_%s.png" % c), os.path.join(assets, "cards", c + ".png"))
+for name, ch in [(str(i), str(i)) for i in range(10)] + [("dash", "-"), ("s", "s")]:
+    numeral(os.path.join(out, "num_%s.png" % name), ch)

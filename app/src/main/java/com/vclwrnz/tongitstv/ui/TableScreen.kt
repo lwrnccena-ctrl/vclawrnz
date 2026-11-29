@@ -230,7 +230,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
                 active = atMenu && !settingsOpen, slide = slideV, focus = menuFocus, settingsOpen = settingsOpen,
                 onSettings = { menuFocus = 3; settingsOpen = true },
                 onPick = { menuFocus = when (it) { GameMode.JOKER_SAGA -> 1; GameMode.TIME_TRIAL -> 2; else -> 0 }; vm.choosePending(it) },
-                coins = vm.coins, onSwap = { vm.swapCoin() }, trialRecord = vm.trialRecordText(),
+                coins = vm.coins, onSwap = { vm.swapCoin() }, trialBest = vm.state.bestStreak, trialFastest = vm.state.fastestWin,
             )
             if (showSelection) BetSelection(
                 chosen = chosen, balance = vm.balance(), active = betting, t = t, slide = slideV,

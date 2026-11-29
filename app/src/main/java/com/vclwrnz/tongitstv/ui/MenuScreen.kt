@@ -143,7 +143,7 @@ internal const val SLIDE_DIST = 2500f
 @Composable
 internal fun ModePicker(
     active: Boolean, slide: () -> Float, focus: Int, settingsOpen: Boolean, onSettings: () -> Unit, onPick: (GameMode) -> Unit,
-    coins: Int = 0, onSwap: () -> Unit = {}, trialRecord: String = "",
+    coins: Int = 0, onSwap: () -> Unit = {}, trialBest: Int = 0, trialFastest: Int = 0,
 ) {
     val density = LocalDensity.current.density
     val classicFocus = remember { FocusRequester() }
@@ -212,7 +212,7 @@ internal fun ModePicker(
             x = 1224f, y = 345f, mode = GameMode.TIME_TRIAL, scale = 0.8f,
             tagline = "BEAT THE CLOCK",
             lines = listOf("15 sec a turn, the clock shrinks"),
-            extra = trialRecord,
+            streak = trialBest, fastest = trialFastest,
             clock = tileClock, focusRequester = timeFocus, onPick = onPick,
         ) {
             // The stopwatch is in the picture; two cards float beside it.
@@ -279,7 +279,7 @@ private fun SettingsButton(focusRequester: FocusRequester, onOpen: () -> Unit) {
 private fun ModeCard(
     x: Float, y: Float, mode: GameMode, tagline: String, lines: List<String>,
     clock: State<Float>, focusRequester: FocusRequester?, onPick: (GameMode) -> Unit,
-    scale: Float = 1f, extra: String? = null, art: @Composable () -> Unit,
+    scale: Float = 1f, streak: Int = -1, fastest: Int = -1, art: @Composable () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     // The whole tile (slab, shadow, border and all its text) is a picture, one for the normal and one for the focused look
@@ -308,7 +308,10 @@ private fun ModeCard(
                 contentScale = androidx.compose.ui.layout.ContentScale.FillBounds, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
             )
             Box(at(0f, 20f, 680f, 200f)) { art() }   // the fan: pictures of cards that float and sway
-            if (extra != null) Txt(extra, 27f, Gold, FontWeight.Black, center = true, modifier = at(30f, 442f, 620f))   // the records (Time Trial)
+            if (streak >= 0) {   // Time Trial: the two record numbers are digit pictures placed after the labels that are in the tile picture
+                NumPics(streak.toString(), 312f, 438f)
+                NumPics(if (fastest > 0) "${fastest}s" else "-", 557f, 438f)
+            }
             Box(   // the tile's touch and focus area; everything you see is in the pictures
                 Modifier.size(680.dp, 520.dp).clip(shape)
                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
@@ -340,12 +343,29 @@ private fun ModeCard(
             lines.forEachIndexed { i, l ->
                 Txt(l, 27f, Cream, FontWeight.Medium, center = true, modifier = at(30f, 398f + i * 44f, 620f))
             }
-            if (extra != null) Txt(extra, 27f, Gold, FontWeight.Black, center = true, modifier = at(30f, 442f, 620f))
+            if (streak >= 0) Txt("BEST STREAK $streak  ·  FASTEST WIN " + (if (fastest > 0) "${fastest}s" else "-"), 27f, Gold, FontWeight.Black, center = true, modifier = at(30f, 442f, 620f))
         }
     }
 }
 
 private val tileArt = HashMap<String, androidx.compose.ui.graphics.ImageBitmap?>()
+
+/** A number written with pictures (assets/tiles/num_0..9.png, num_dash.png, num_s.png), each 18 x 34, starting at (x, y) of the tile. */
+@Composable
+private fun NumPics(text: String, x: Float, y: Float) {
+    val ctx = LocalContext.current
+    text.forEachIndexed { i, ch ->
+        val name = when (ch) { '-' -> "num_dash"; 's' -> "num_s"; else -> "num_$ch" }
+        val pic = tileArt[name] ?: try { ctx.assets.open("tiles/$name.png").use { android.graphics.BitmapFactory.decodeStream(it) }?.asImageBitmap() } catch (_: Exception) { null }
+        if (pic != null) {
+            tileArt[name] = pic
+            androidx.compose.foundation.Image(
+                pic, null, at(x + i * 18f, y, 18f, 34f),
+                contentScale = androidx.compose.ui.layout.ContentScale.FillBounds, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+            )
+        } else Txt(ch.toString(), 24f, Gold, FontWeight.Black, center = true, modifier = at(x + i * 18f, y, 18f))
+    }
+}
 
 /** A picture of the main page (assets/tiles/NAME.png), decoded once and kept; null if the file is missing. */
 @Composable
