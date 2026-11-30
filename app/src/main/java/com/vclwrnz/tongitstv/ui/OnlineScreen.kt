@@ -1,5 +1,7 @@
 package com.vclwrnz.tongitstv.ui
 
+private val OnlineSoft = androidx.compose.ui.graphics.Color(0xFFE8D9B0)
+
 import android.app.AlertDialog
 import android.content.Context
 import android.text.InputFilter
@@ -69,16 +71,16 @@ internal fun OnlineScreen(open: Boolean, link: OnlineLink?, onStart: () -> Unit,
         Txt("ONLINE", 72f, Gold, FontWeight.Black, serif = true, spacing = 10f, center = true, modifier = at(0f, 90f, 1920f))
         Txt(link?.error ?: link?.status ?: "", 40f, if (link?.error != null) Color(0xFFF09595) else Cream, FontWeight.Medium, center = true, modifier = at(0f, 230f, 1920f))
         if (code != null) {
-            Txt("ROOM CODE  ·  share it with friends", 28f, Soft, FontWeight.Medium, center = true, modifier = at(0f, 330f, 1920f))
+            Txt("ROOM CODE  ·  share it with friends", 28f, OnlineSoft, FontWeight.Medium, center = true, modifier = at(0f, 330f, 1920f))
             Txt(code, 130f, Gold, FontWeight.Black, spacing = 24f, center = true, modifier = at(0f, 380f, 1920f))
         }
         link?.seats?.forEachIndexed { i, s ->
             val label = if (s.name == "(empty)") "waiting..." else s.name + (if (i == link.you) "  (you)" else "")
-            Txt(label, 38f, if (s.name == "(empty)") Soft else Cream, FontWeight.Bold, center = true, modifier = at(0f, 590f + i * 64f, 1920f))
+            Txt(label, 38f, if (s.name == "(empty)") OnlineSoft else Cream, FontWeight.Bold, center = true, modifier = at(0f, 590f + i * 64f, 1920f))
         }
         if (host) OnlineButton("START NOW", at(620f, 850f, 320f, 90f), null, onStart)
         OnlineButton("CANCEL", at(if (host) 980f else 800f, 850f, 320f, 90f), first, onCancel)
-        Txt(if (host) "START NOW fills empty seats with bots" else "The game starts by itself", 26f, Soft, FontWeight.Medium, center = true, modifier = at(0f, 980f, 1920f))
+        Txt(if (host) "START NOW fills empty seats with bots" else "The game starts by itself", 26f, OnlineSoft, FontWeight.Medium, center = true, modifier = at(0f, 980f, 1920f))
     }
 }
 
@@ -95,3 +97,4 @@ private fun OnlineButton(text: String, modifier: Modifier, requester: FocusReque
         contentAlignment = Alignment.Center,
     ) { Txt(text, 36f, Color(0xFF1B1B1B), FontWeight.Black, center = true) }
 }
+private val OnlineSoft = androidx.compose.ui.graphics.Color(0xFFE8D9B0)
