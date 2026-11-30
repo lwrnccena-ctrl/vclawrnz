@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.io.File
 import kotlin.math.roundToInt
@@ -105,6 +106,17 @@ object Profile {
             picture = out.asImageBitmap()
             true
         } catch (_: Exception) { false }
+    }
+
+    /** A small (96x96) copy of your picture as base64 JPEG, sent to the other players online; null if you have no picture. */
+    fun pictureForOnline(): String? {
+        val src = picture ?: return null
+        return try {
+            val small = Bitmap.createScaledBitmap(src.asAndroidBitmap(), 96, 96, true)
+            val bos = java.io.ByteArrayOutputStream()
+            small.compress(Bitmap.CompressFormat.JPEG, 70, bos)
+            android.util.Base64.encodeToString(bos.toByteArray(), android.util.Base64.NO_WRAP)
+        } catch (_: Exception) { null }
     }
 
     fun onResume() { startedAt = SystemClock.elapsedRealtime() }

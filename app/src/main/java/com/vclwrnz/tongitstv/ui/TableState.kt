@@ -246,6 +246,9 @@ class TableState(val human: Int = 0) {
     var bestStreak by mutableStateOf(0)                  // records, saved between launches
     var fastestWin by mutableStateOf(0)                  // seconds of a round you won, 0 = none yet
 
+    /** True while a dropped game is replayed after reconnecting: every wait is skipped. */
+    @Volatile var fastForward = false
+
     fun reset() {
         for (i in 0..2) { aceCount[i] = 0; aceNet[i] = 0; kingCount[i] = 0; kingNet[i] = 0; quadCount[i] = 0; quadNet[i] = 0; fightNet[i] = 0; burnNet[i] = 0; potNet[i] = 0 }
         showPayout = false
@@ -395,6 +398,12 @@ class TongitsTableUi(
 
     private var dealing = false
 
+    /** Waiting is skipped while a dropped game is being replayed after reconnecting. */
+    private suspend fun pause(ms: Long) { if (!s.fastForward) delay(ms) }
+
+    /** The replay starts from an empty table: forget a deal that was half way. */
+    fun resetForReplay() { dealing = false; dealCount = 0 }
+
     private fun put(card: Card, zone: Zone, up: Boolean, deal: Boolean = false, flightMs: Int = 0) {
         val old = s.sprites[card]
         s.sprites[card] = Sprite(card, zone, up, old?.seq ?: s.seq++, old?.spawn ?: STOCK_POS, deal, flightMs)
@@ -430,7 +439,7 @@ class TongitsTableUi(
         if (!dealing) { dealing = true; SoundFx.stopResult(); SoundFx.dealing() }   // one clip for the whole deal
         if (n + 1 < DEAL_CARDS) {                    // wait for the next card's launch time, so the deal never drifts
             val wait = dealStart + dealAt[n + 1].toLong() - SystemClock.uptimeMillis()
-            delay(wait.coerceAtLeast(0L))
+            pause(wait.coerceAtLeast(0L))
         }
     }
 
@@ -441,15 +450,15 @@ class TongitsTableUi(
             s.say(player, if (fromYou) Say.TAKE_YOURS else Say.TAKE)
             if (player == s.human) s.fresh.add(card)   // focus lands on the card you took
             put(card, Zone.InHand(player), player == s.human)
-            delay(300)
+            pause(300)
         } else {
             put(card, Zone.InHand(player), false)
             s.stockCount--
             SoundFx.draw()
             if (player == s.human) {
                 s.fresh.add(card)
-                delay(480); SoundFx.flip(); put(card, Zone.InHand(player), true); delay(300)  // arrive, then flip
-            } else delay(520)
+                pause(480); SoundFx.flip(); put(card, Zone.InHand(player), true); pause(300)  // arrive, then flip
+            } else pause(520)
         }
         if (player == s.human) s.phase = Phase.ACT
     }
@@ -461,7 +470,7 @@ class TongitsTableUi(
         SoundFx.dropMeld()
         s.meldRect(player, idx).let { r -> s.effect(FxKind.FIRE, r.center, r.width, r.height, 500L) }   // flames only once the meld has landed (cards fly ~430 ms)
         s.say(player, Say.MELD)
-        delay(600)
+        pause(600)
     }
 
     override suspend fun onSapawed(player: Int, target: Int, meldIndex: Int, card: Card) {
@@ -473,7 +482,7 @@ class TongitsTableUi(
         s.slots()[card]?.let { sl -> s.effect(FxKind.SAPAW, Offset(sl.x + sl.w / 2, sl.y + sl.w * 0.7f), sl.w, sl.w * 1.4f, 450L) }
         if (player != s.human) s.say(player, Say.SAPAW) else s.say(target, Say.SAPAWED)
         s.selected.remove(card); s.fresh.remove(card)
-        delay(550)
+        pause(550)
     }
 
     override suspend fun onDiscarded(player: Int, card: Card, toDeck: Boolean) {
@@ -483,7 +492,7 @@ class TongitsTableUi(
             put(card, Zone.InStock, false)
             s.stockCount++
             SoundFx.dump()
-            delay(600)
+            pause(600)
             s.sprites.remove(card)              // from now on it is just one more card in the deck
             return
         }
@@ -492,7 +501,7 @@ class TongitsTableUi(
         SoundFx.dump()
         if (kotlin.random.Random.nextInt(4) == 0) s.say(player, Say.QUIP)
         s.selected.remove(card); s.fresh.remove(card)
-        delay(600)
+        pause(600)
     }
 
     override suspend fun onFightCalled(player: Int, challengers: List<Int>) {
@@ -507,8 +516,8 @@ class TongitsTableUi(
         s.say(player, Say.FIGHT)
         val folded = (0..2).any { it != player && it !in challengers }
         if (folded) {
-            delay(2000)           // let the fight call land, then the fold
-        } else delay(1600)
+            pause(2000)           // let the fight call land, then the fold
+        } else pause(1600)
     }
 
     override suspend fun onTurnChanged(player: Int) {
@@ -521,14 +530,14 @@ class TongitsTableUi(
             dealCount = 0
             s.phase = Phase.ACT                         // the dealer starts by melding/discarding
             s.banner = "Dealing done"
-            delay(500)
+            pause(500)
             SoundFx.flip()
             s.handOf(s.human).forEach { sp -> s.sprites[sp.card] = sp.copy(faceUp = true, deal = false) }   // all cards flip at the same time
-            delay(260)                                  // let the 260 ms flip finish
+            pause(260)                                  // let the 260 ms flip finish
             s.dealingNow = false                        // deck shrinks back to its normal size after the cards are flipped
-            delay(900)
+            pause(900)
             s.revealed = true                           // flat row -> sorted rows
-            delay(700)
+            pause(700)
         } else s.phase = Phase.DRAW
         s.banner = if (player == s.human) "YOUR TURN: draw, or take the top discard" else "${s.names[player].uppercase()}'S TURN"
         if (player == s.human) SoundFx.myTurn() else SoundFx.opponentTurn()
@@ -537,12 +546,12 @@ class TongitsTableUi(
     override suspend fun onGameOver(result: GameResult) {
         if (result.kind == ResultKind.STOCK_EMPTY) {   // the deck ran out: "Counting Cards" for 2 seconds before the hands are shown
             s.countingCards = true
-            delay(2600)
+            pause(2600)
             s.countingCards = false   // no pause: the hands flip open right away while the overlay fades out
         }
         s.sprites.values.filter { it.zone is Zone.InHand }.forEach { s.sprites[it.card] = it.copy(faceUp = true, deal = false) }
         s.revealed = true
-        delay(2000)
+        pause(2000)
         if (result.winner == s.human) SoundFx.win() else SoundFx.lose()
         for (p in 1..2) s.say(p, if (p == result.winner) Say.WIN else Say.LOSE)
         val betFlight = s.burst(BET_POS, seatChipPos(result.winner), 8)   // the bet always goes to the round winner
@@ -550,7 +559,7 @@ class TongitsTableUi(
         if (payout(result)) {   // the second hit in a row also takes the Hitter's Pot
             wait = maxOf(wait, s.burst(HIT_POS, seatChipPos(result.winner), 12, 250L).totalMs)
         }
-        delay(wait)
+        pause(wait)
         onResult(result)
         s.result = result
     }
@@ -753,7 +762,8 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         state.streak = 0
         state.deckSize = 52
         val looks = ROSTER.shuffled()
-        val opp = link.opponentNames().mapIndexed { i, n -> val l = looks[i % looks.size]; Persona(n, l.bg, l.skin, l.hair, l.shirt, l.style, l.beard, l.glasses, l.family) }
+        val oppPics = link.opponentPics()
+        val opp = link.opponentNames().mapIndexed { i, n -> val l = looks[i % looks.size]; Persona(n, l.bg, l.skin, l.hair, l.shirt, l.style, l.beard, l.glasses, l.family, oppPics.getOrNull(i)) }
         state.cast = listOf(YOU) + opp
         state.sessionStart = listOf(state.chips, 0, 0)
         state.potCarry = 0; state.hitter = -1; state.hits = 0

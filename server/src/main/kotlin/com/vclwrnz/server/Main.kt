@@ -71,7 +71,7 @@ fun Application.module() {
                     val msg = try { Wire.decodeFromString<C2S>(frame.readText()) } catch (_: Exception) { continue }
                     if (conn == null) {
                         if (msg.t != "hello") continue
-                        val id = Auth.verify(msg.token, msg.name)
+                        val id = Auth.verify(msg.token, msg.name, msg.pic)
                         if (id == null) { send(Frame.Text(Wire.encodeToString(S2C.serializer(), S2C("error", msg = "Sign-in failed")))); close(); return@webSocket }
                         conn = Conn(this, id)
                         // Already in a match (dropped connection, phone restarted)? Put them straight back.

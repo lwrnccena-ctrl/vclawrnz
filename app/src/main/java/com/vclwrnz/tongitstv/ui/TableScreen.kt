@@ -131,6 +131,16 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     val t: () -> Float = remember { { reveal.value } }
     val slide = remember { Animatable(if (atMenu) 0f else 1f) }
     val slideV: () -> Float = remember { { slide.value } }
+    // The home page (PLAY OFFLINE / PLAY ONLINE) comes before the mode selection. menuPage: 0 = home, 1 = offline (mode selection),
+    // 2 = online. homeSlide runs 0 -> 1 as the home page slides out to the left and the picked page slides in from the right.
+    var menuPage by remember { mutableStateOf(if (atMenu) 0 else 1) }
+    var menuSub by remember { mutableStateOf(1) }       // which page sits behind the home page: 1 modes, 2 online
+    var homeFocus by remember { mutableStateOf(0) }     // 0 offline tile, 1 online tile, 3 settings
+    val homeSlide = remember { Animatable(if (atMenu) 0f else 1f) }
+    val homeV: () -> Float = remember { { homeSlide.value } }
+    LaunchedEffect(menuPage) { homeSlide.animateTo(if (menuPage == 0) 0f else 1f, tween(480, easing = FastOutSlowInEasing)) }
+    val showHome by remember { derivedStateOf { homeSlide.value < 1f } }
+    val showSub by remember { derivedStateOf { homeSlide.value > 0f } }
     LaunchedEffect(atMenu) {
         if (atMenu) {
             if (reveal.value > 0f) { reveal.snapTo(0f); slide.snapTo(0f) }   // back from the table: straight to the main page
@@ -157,6 +167,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     BackHandler(enabled = s.showDeck) { s.showDeck = false }
     BackHandler(enabled = s.sapawChoice != null) { s.sapawChoice = null }
     BackHandler(enabled = s.meldChoice != null) { s.meldChoice = null }
+    BackHandler(enabled = atMenu && menuPage != 0 && !settingsOpen && !profileOpen && !onlineOpen) { menuPage = 0 }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF080506))) {
         val scale = minOf(maxWidth.value / 1920f, maxHeight.value / 1080f)
         Box(
@@ -236,11 +247,26 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
                 }
                 }
             }
-            if (showMenu) ModePicker(
-                active = atMenu && !settingsOpen && !profileOpen && !onlineOpen, slide = slideV, focus = menuFocus, settingsOpen = settingsOpen,
+            if (showHome) HomePicker(
+                active = atMenu && menuPage == 0 && !settingsOpen && !profileOpen && !onlineOpen, slide = homeV, focus = homeFocus, settingsOpen = settingsOpen,
+                onSettings = { homeFocus = 3; settingsOpen = true },
+                onOffline = { homeFocus = 0; menuFocus = 0; menuSub = 1; menuPage = 1 },
+                onOnline = { homeFocus = 1; menuSub = 2; menuPage = 2 },
+                coins = vm.coins, onSwap = { vm.swapCoin() },
+            )
+            if (showMenu && showSub && menuSub == 1) ModePicker(
+                active = atMenu && menuPage == 1 && !settingsOpen && !profileOpen && !onlineOpen, slide = slideV, focus = menuFocus, settingsOpen = settingsOpen,
                 onSettings = { menuFocus = 3; settingsOpen = true },
                 onPick = { menuFocus = when (it) { GameMode.JOKER_SAGA -> 1; GameMode.TIME_TRIAL -> 2; else -> 0 }; vm.choosePending(it) },
                 coins = vm.coins, onSwap = { vm.swapCoin() }, trialBest = vm.state.bestStreak, trialFastest = vm.state.fastestWin,
+                enter = homeV,
+            )
+            if (atMenu && showSub && menuSub == 2) OnlinePicker(
+                active = menuPage == 2 && !settingsOpen && !profileOpen && !onlineOpen, enter = homeV, settingsOpen = settingsOpen,
+                onPick = { kind ->
+                    if (kind == "join") askRoomCode(ctx) { code -> Online.begin(ctx, "join", code); onlineOpen = true }
+                    else { Online.begin(ctx, kind, null); onlineOpen = true }
+                },
             )
             if (showSelection) BetSelection(
                 chosen = chosen, balance = vm.balance(), active = betting && !profileOpen, t = t, slide = slideV,

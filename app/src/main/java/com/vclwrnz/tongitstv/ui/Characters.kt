@@ -27,6 +27,7 @@ class Persona(
     val beard: Boolean = false,
     val glasses: Boolean = false,
     val family: Boolean = true,      // family members chat warmly; everyone else trash-talks like a casino regular
+    val photo: ImageBitmap? = null,  // an online player's own picture
 )
 
 val YOU = Persona("You", 0xFF3A2F6B, 0xFFE0AC69, 0xFF2B1B10, 0xFFF2C14E, 0)
@@ -188,6 +189,11 @@ internal fun preloadAvatar(ctx: android.content.Context, file: String) {
 
 @Composable
 fun Portrait(c: Persona, modifier: Modifier = Modifier) {
+    val photo = c.photo
+    if (photo != null) {
+        Image(photo, c.name, modifier.clipToBounds(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
+        return
+    }
     if (c.name == YOU.name) {   // your own picture, if you chose one in the profile
         val mine = Profile.picture
         if (mine != null) {

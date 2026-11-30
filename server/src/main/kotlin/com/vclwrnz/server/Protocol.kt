@@ -31,6 +31,7 @@ data class C2S(
     val t: String,
     val token: String? = null,
     val name: String? = null,
+    val pic: String? = null,          // hello: small profile picture, base64 JPEG
     val code: String? = null,
     val id: String? = null,
     val a: ActionDto? = null,
@@ -93,6 +94,7 @@ data class S2C(
     val deadline: Long? = null,
     val result: ResultDto? = null,
     val msg: String? = null,
+    val pics: List<String?>? = null,   // start: every seat's picture (null = none), in seat order
 )
 
 fun Card.code(): String = "${rank.name}:${suit.name}"

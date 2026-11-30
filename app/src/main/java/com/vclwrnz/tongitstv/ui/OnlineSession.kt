@@ -1,5 +1,6 @@
 package com.vclwrnz.tongitstv.ui
 
+import com.vclwrnz.tongitstv.audio.SoundFx
 import com.vclwrnz.tongitstv.game.Action
 import com.vclwrnz.tongitstv.game.Card
 import com.vclwrnz.tongitstv.game.GameResult
@@ -87,8 +88,18 @@ internal class OnlineSession(
         when (m.optString("t")) {
             "start", "events" -> {
                 val arr = m.optJSONArray("events") ?: return
-                for (i in 0 until arr.length()) play(arr.getJSONObject(i))
+                val resume = m.optBoolean("resume", false)
+                if (resume && !beginReplay(arr)) return          // we were never behind: nothing to rebuild
+                val sound = SoundFx.enabled
+                if (resume) SoundFx.enabled = false              // a silent, fast replay
+                try {
+                    for (i in 0 until arr.length()) play(arr.getJSONObject(i))
+                } finally {
+                    if (resume) { state.fastForward = false; SoundFx.enabled = sound }
+                }
             }
+            "reconnecting" -> onProblem("Connection lost. Reconnecting...", false)
+            "reconnected" -> onProblem("Back online", false)
             "ask" -> {
                 val caller = uiSeat(m.optInt("caller"))
                 scope.launch {          // separate, so the table keeps playing events (the server may time the question out)
@@ -99,6 +110,23 @@ internal class OnlineSession(
             "error" -> onProblem(m.optString("msg", "Something went wrong"), false)
             "lost" -> onProblem(m.optString("msg", "Connection lost"), true)
         }
+    }
+
+    /**
+     * Back after a dropped connection: the server sent the whole round again. The table is emptied and the round is played
+     * through again with every wait skipped. Returns false if the round's result is already on the screen (nothing was missed).
+     */
+    private fun beginReplay(arr: JSONArray): Boolean {
+        var over = false
+        for (i in 0 until arr.length()) if (arr.getJSONObject(i).optString("k") == "gameover") over = true
+        if (over && state.result != null) return false
+        state.challenge?.complete(false)
+        for (p in players) { p.hand.clear(); p.melds.clear(); p.burned = false }
+        lastTaken = null; cur = 0
+        state.reset()
+        (ui as? TongitsTableUi)?.resetForReplay()
+        state.fastForward = true
+        return true
     }
 
     /** An opponent's hidden card turned out to be [card]: swap one of their stand-ins for it. */

@@ -41,7 +41,7 @@ class Match(
     private val scope: CoroutineScope,
     private val onEnd: (Match) -> Unit,
 ) {
-    class Seat(val name: String, val uid: String?, var conn: Conn?, val bot: Boolean) {
+    class Seat(val name: String, val uid: String?, var conn: Conn?, val bot: Boolean, val pic: String? = null) {
         var misses = 0                  // turns in a row this human let the clock run out
         val seenIds = HashSet<String>() // action ids already handled (a resend is ignored)
         val away: Boolean get() = !bot && (conn == null || misses >= 2)
@@ -63,6 +63,7 @@ class Match(
     private val memory = TableMemory()
     private val styles = Array(3) { AiStyles.BALANCED }
     private val captured = ArrayList<GameEvent>()
+    private val roundLog = ArrayList<GameEvent>()   // every event of the current round, replayed to a player who comes back
     private var deadline = Long.MAX_VALUE
     private var pending: Pending? = null
     private var fillAt = Long.MAX_VALUE          // quick match: when empty seats turn into bots
@@ -125,12 +126,12 @@ class Match(
             seats[back]!!.conn = conn
             seats[back]!!.misses = 0
             conn.send(S2C("hello", you = back, resume = true, code = code))
-            if (started) conn.send(S2C("events", events = emptyList(), view = view(back))) else sendLobby()
+            if (started) conn.send(S2C("start", events = roundLog.map { dto(it, viewer = back) }, view = view(back), pics = seats.map { it?.pic }, resume = true)) else sendLobby()
             return
         }
         val free = seats.indexOfFirst { it == null }
         if (started || free < 0) { conn.send(S2C("error", msg = "That match is full or already started")); return }
-        seats[free] = Seat(conn.identity.name, uid, conn, bot = false)
+        seats[free] = Seat(conn.identity.name, uid, conn, bot = false, pic = conn.identity.pic)
         conn.send(S2C("hello", you = free, resume = false, code = code))
         if (quick && fillAt == Long.MAX_VALUE) fillAt = System.currentTimeMillis() + QUICK_FILL_MS
         if (seats.all { it != null }) startGame() else sendLobby()
@@ -167,6 +168,7 @@ class Match(
         overAt = Long.MAX_VALUE
         pending = null
         captured.clear()
+        roundLog.clear()
         memory.reset()
         e.deal(winner)
         broadcast("start")
@@ -182,7 +184,7 @@ class Match(
         val e = TongitsEngine(players, SecureRandom().asKotlinRandom(), jokers = false)   // house rules: the server's, not the phone's
         engine = e
         memory.reset()
-        e.listener = { captured.add(it); memory.observe(it) }
+        e.listener = { captured.add(it); roundLog.add(it); memory.observe(it) }
         e.fightResponder = { p -> fightAnswer(e.players.indexOf(p)) }
         e.deal(0)
         broadcast("start")
@@ -313,7 +315,7 @@ class Match(
         captured.clear()
         for (i in 0 until 3) {
             val c = seats[i]?.conn ?: continue
-            c.send(S2C(type, events = evs.map { dto(it, viewer = i) }, view = view(i)))
+            c.send(S2C(type, events = evs.map { dto(it, viewer = i) }, view = view(i), pics = if (type == "start") seats.map { it?.pic } else null))
         }
     }
 

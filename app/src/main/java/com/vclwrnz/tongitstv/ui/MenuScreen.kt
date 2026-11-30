@@ -143,7 +143,7 @@ internal const val SLIDE_DIST = 2500f
 @Composable
 internal fun ModePicker(
     active: Boolean, slide: () -> Float, focus: Int, settingsOpen: Boolean, onSettings: () -> Unit, onPick: (GameMode) -> Unit,
-    coins: Int = 0, onSwap: () -> Unit = {}, trialBest: Int = 0, trialFastest: Int = 0,
+    coins: Int = 0, onSwap: () -> Unit = {}, trialBest: Int = 0, trialFastest: Int = 0, enter: () -> Float = { 1f },
 ) {
     val density = LocalDensity.current.density
     val classicFocus = remember { FocusRequester() }
@@ -169,7 +169,7 @@ internal fun ModePicker(
     }
     Box(Modifier.fillMaxSize().focusProperties { canFocus = active }) {
       // The cards and the tiles slide out to the left.
-      Box(Modifier.fillMaxSize().graphicsLayer { translationX = -slide() * SLIDE_DIST * density }) {
+      Box(Modifier.fillMaxSize().graphicsLayer { translationX = (-slide() + 1f - enter()) * SLIDE_DIST * density }) {
         // A few cards spread over the red band (never over the bars); each fades in and out on its own. The tiles lie on top.
         ScatterCard(clock, 55f, 285f, -14f, 2, 0.00f, Card(Rank.KING, Suit.DIAMONDS))
         ScatterCard(clock, 105f, 520f, 10f, 3, 0.35f, Card(Rank.SEVEN, Suit.CLUBS))
@@ -226,12 +226,12 @@ internal fun ModePicker(
         }
       }
       // The settings button and the hint stay where they are and just fade out.
-      Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - slide() }) {
+      Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - slide()) * enter() }) {
         SettingsButton(settingsFocus, onSettings)
         SwapButton(coins > 0, onSwap)
         // The hint sits in your bar, like on the bet selection.
         Box(at(1000f, 1020f, 830f, 40f).graphicsLayer { alpha = hintAlpha }, contentAlignment = Alignment.CenterEnd) {
-            Txt("D-pad or swipe: choose  ·  OK: play  ·  Back: exit", 24f, Cream, FontWeight.Medium)
+            Txt("D-pad or swipe: choose  ·  OK: play  ·  Back: home", 24f, Cream, FontWeight.Medium)
         }
       }
     }
@@ -416,3 +416,182 @@ internal fun SpotPhoto(file: String, modifier: Modifier, radius: Float = 14f) {
 
 
 private fun betMoney(n: Int): String = String.format(java.util.Locale.US, "%,d", n)
+
+
+// ---------------------------------------------------------------- the new home page and the online page
+
+/** A raised slab drawn by code (no pictures needed): used by the home page and the online page. */
+@Composable
+private fun PageTile(
+    x: Float, y: Float, title: String, tagline: String, lines: List<String>, scale: Float,
+    clock: State<Float>, focusRequester: FocusRequester?, onPick: () -> Unit, art: @Composable () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val lift = animateFloatAsState(if (focused) 1f else 0f, tween(180, easing = FastOutSlowInEasing), label = "pageLift")
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        at(x, y, 680f, 520f).graphicsLayer {
+            val l = lift.value
+            val hover = 10f * (0.5f + 0.5f * wave(clock.value, 4, 0f)) * l
+            translationY = -(14f * l + hover).dp.toPx()
+            scaleX = scale * (1f + 0.05f * l); scaleY = scale * (1f + 0.05f * l)
+        }
+    ) {
+        Box(
+            at(-14f, -14f, 708f, 548f).graphicsLayer { alpha = lift.value * (0.14f + 0.20f * (0.5f + 0.5f * wave(clock.value, 4, 0f))) }
+                .clip(RoundedCornerShape(34.dp)).background(Gold)
+        )
+        Box(at(14f, 34f, 680f, 520f).graphicsLayer { alpha = 0.45f - 0.15f * lift.value }.clip(shape).background(Color.Black))
+        Box(at(0f, 16f, 680f, 520f).clip(shape).background(if (focused) MenuGoldDk else MenuGoldDk2))
+        Box(
+            Modifier.size(680.dp, 520.dp)
+                .clip(shape).background(MenuCardBg)
+                .border(if (focused) 8.dp else 4.dp, if (focused) Color.White else Gold, shape)
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                .onFocusChanged { focused = it.isFocused }
+                .clickable { SoundFx.click(); onPick() },
+        ) {
+            Box(Modifier.size(680.dp, 170.dp).background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.09f), Color.Transparent))))
+            Box(Modifier.size(680.dp, 520.dp).padding(14.dp).border(2.dp, Gold.copy(alpha = 0.3f), RoundedCornerShape(14.dp)))
+            Box(at(0f, 20f, 680f, 200f)) { art() }
+            Txt(title, 64f, MenuGoldDk2, FontWeight.Black, spacing = 4f, center = true, modifier = at(3f, 253f, 680f))
+            Txt(title, 64f, Gold, FontWeight.Black, spacing = 4f, center = true, modifier = at(0f, 250f, 680f))
+            Txt(tagline, 26f, Cream, FontWeight.Bold, spacing = 3f, center = true, modifier = at(0f, 336f, 680f))
+            lines.forEachIndexed { i, l ->
+                Txt(l, 27f, Cream, FontWeight.Medium, center = true, modifier = at(30f, 398f + i * 44f, 620f))
+            }
+        }
+    }
+}
+
+/**
+ * The first page: PLAY OFFLINE and PLAY ONLINE. [slide] runs 0 (this page) -> 1 (gone): the tiles slide out to the left, like the
+ * mode selection does when a bet is chosen, while the page that was picked slides in from the right.
+ */
+@Composable
+internal fun HomePicker(
+    active: Boolean, slide: () -> Float, focus: Int, settingsOpen: Boolean, onSettings: () -> Unit,
+    onOffline: () -> Unit, onOnline: () -> Unit, coins: Int = 0, onSwap: () -> Unit = {},
+) {
+    val density = LocalDensity.current.density
+    val offlineFocus = remember { FocusRequester() }
+    val onlineFocus = remember { FocusRequester() }
+    val settingsFocus = remember { FocusRequester() }
+    val hintAlpha by animateFloatAsState(if (settingsOpen) 0f else 1f, tween(200), label = "homeHint")
+    val clock: State<Float> = rememberInfiniteTransition(label = "home").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing)), label = "homeClock",
+    )
+    LaunchedEffect(active) {
+        if (active) {
+            val target = when (focus) { 1 -> onlineFocus; 3 -> settingsFocus; else -> offlineFocus }
+            repeat(10) { try { target.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) } }
+        }
+    }
+    Box(Modifier.fillMaxSize().focusProperties { canFocus = active }) {
+      Box(Modifier.fillMaxSize().graphicsLayer { translationX = -slide() * SLIDE_DIST * density }) {
+        ScatterCard(clock, 55f, 285f, -14f, 2, 0.00f, Card(Rank.KING, Suit.DIAMONDS))
+        ScatterCard(clock, 45f, 755f, -8f, 2, 0.70f, Card(Rank.ACE, Suit.HEARTS))
+        ScatterCard(clock, 1745f, 290f, 13f, 2, 0.50f, Card(Rank.NINE, Suit.HEARTS))
+        ScatterCard(clock, 1735f, 760f, 9f, 2, 0.25f, Card(Rank.TEN, Suit.SPADES))
+        PageTile(
+            x = 260f, y = 345f, title = "PLAY OFFLINE", tagline = "AGAINST THE COMPUTER", scale = 0.95f,
+            lines = listOf("Classic, Joker Saga or Time Trial", "Pick your bet and your opponents"),
+            clock = clock, focusRequester = offlineFocus, onPick = onOffline,
+        ) {
+            val fan = listOf(Card(Rank.ACE, Suit.SPADES), Card(Rank.KING, Suit.HEARTS), Card(Rank.QUEEN, Suit.CLUBS))
+            fan.forEachIndexed { i, c ->
+                FloatCard(
+                    clock, cycles = 5, phase = i * 0.33f, baseRot = (i - 1) * 9f, sway = 3f, bob = 10f,
+                    modifier = Modifier.offset((225 + i * 70).dp, (22 + (if (i == 1) -8 else 4)).dp), card = c,
+                )
+            }
+        }
+        PageTile(
+            x = 980f, y = 345f, title = "PLAY ONLINE", tagline = "WITH REAL PLAYERS", scale = 0.95f,
+            lines = listOf("Quick match, or play with friends", "Share a 4-letter room code"),
+            clock = clock, focusRequester = onlineFocus, onPick = onOnline,
+        ) {
+            val duo = listOf(Card(Rank.ACE, Suit.HEARTS), Card(Rank.KING, Suit.SPADES))
+            duo.forEachIndexed { i, c ->
+                FloatCard(
+                    clock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -8f else 8f, sway = if (i == 0) 3f else -3f, bob = 12f,
+                    modifier = Modifier.offset((240 + i * 100).dp, (22 + (if (i == 0) 4 else -8)).dp), card = c,
+                )
+            }
+        }
+      }
+      Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - slide() }) {
+        SettingsButton(settingsFocus, onSettings)
+        SwapButton(coins > 0, onSwap)
+        Box(at(1000f, 1020f, 830f, 40f).graphicsLayer { alpha = hintAlpha }, contentAlignment = Alignment.CenterEnd) {
+            Txt("D-pad or swipe: choose  ·  OK: select  ·  Back: exit", 24f, Cream, FontWeight.Medium)
+        }
+      }
+    }
+}
+
+/** The page after PLAY ONLINE: quick match, create a room, or join one with its code. Slides in from the right as [enter] goes 0 -> 1. */
+@Composable
+internal fun OnlinePicker(active: Boolean, enter: () -> Float, settingsOpen: Boolean, onPick: (String) -> Unit) {
+    val density = LocalDensity.current.density
+    val quickFocus = remember { FocusRequester() }
+    val hintAlpha by animateFloatAsState(if (settingsOpen) 0f else 1f, tween(200), label = "onlineHint")
+    val clock: State<Float> = rememberInfiniteTransition(label = "onlinePage").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing)), label = "onlineClock",
+    )
+    LaunchedEffect(active) {
+        if (active) repeat(10) { try { quickFocus.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) } }
+    }
+    Box(Modifier.fillMaxSize().focusProperties { canFocus = active }) {
+      Box(Modifier.fillMaxSize().graphicsLayer { translationX = (1f - enter()) * SLIDE_DIST * density }) {
+        ScatterCard(clock, 55f, 285f, -14f, 2, 0.00f, Card(Rank.KING, Suit.DIAMONDS))
+        ScatterCard(clock, 45f, 755f, -8f, 2, 0.70f, Card(Rank.ACE, Suit.HEARTS))
+        ScatterCard(clock, 1745f, 290f, 13f, 2, 0.50f, Card(Rank.NINE, Suit.HEARTS))
+        ScatterCard(clock, 1735f, 760f, 9f, 2, 0.25f, Card(Rank.TEN, Suit.SPADES))
+        PageTile(
+            x = 16f, y = 345f, title = "QUICK MATCH", tagline = "JUMP STRAIGHT IN", scale = 0.8f,
+            lines = listOf("Bots fill empty seats after 10 sec"),
+            clock = clock, focusRequester = quickFocus, onPick = { onPick("quick") },
+        ) {
+            val duo = listOf(Card(Rank.ACE, Suit.SPADES), Card(Rank.KING, Suit.HEARTS))
+            duo.forEachIndexed { i, c ->
+                FloatCard(
+                    clock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -7f else 9f, sway = if (i == 0) 3f else -3f, bob = 10f,
+                    modifier = Modifier.offset((260 + i * 105).dp, (22 + (if (i == 0) 6 else -6)).dp), card = c,
+                )
+            }
+        }
+        PageTile(
+            x = 620f, y = 345f, title = "CREATE ROOM", tagline = "PLAY WITH FRIENDS", scale = 0.8f,
+            lines = listOf("Share the 4-letter room code"),
+            clock = clock, focusRequester = null, onPick = { onPick("create") },
+        ) {
+            val duo = listOf(Card(Rank.QUEEN, Suit.CLUBS), Card(Rank.JACK, Suit.DIAMONDS))
+            duo.forEachIndexed { i, c ->
+                FloatCard(
+                    clock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -8f else 8f, sway = if (i == 0) 3f else -3f, bob = 12f,
+                    modifier = Modifier.offset((260 + i * 100).dp, (22 + (if (i == 0) 4 else -8)).dp), card = c,
+                )
+            }
+        }
+        PageTile(
+            x = 1224f, y = 345f, title = "JOIN ROOM", tagline = "ENTER A FRIEND'S CODE", scale = 0.8f,
+            lines = listOf("Type the 4 letters they share"),
+            clock = clock, focusRequester = null, onPick = { onPick("join") },
+        ) {
+            val duo = listOf(Card(Rank.TEN, Suit.HEARTS), Card(Rank.NINE, Suit.SPADES))
+            duo.forEachIndexed { i, c ->
+                FloatCard(
+                    clock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -7f else 9f, sway = if (i == 0) 3f else -3f, bob = 10f,
+                    modifier = Modifier.offset((260 + i * 105).dp, (22 + (if (i == 0) 6 else -6)).dp), card = c,
+                )
+            }
+        }
+      }
+      Box(Modifier.fillMaxSize().graphicsLayer { alpha = enter() }) {
+        Box(at(1000f, 1020f, 830f, 40f).graphicsLayer { alpha = hintAlpha }, contentAlignment = Alignment.CenterEnd) {
+            Txt("D-pad or swipe: choose  ·  OK: select  ·  Back: home", 24f, Cream, FontWeight.Medium)
+        }
+      }
+    }
+}
