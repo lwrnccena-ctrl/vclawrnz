@@ -102,7 +102,7 @@ fun parseCard(s: String): Card? = try {
     Card(Rank.valueOf(r), Suit.valueOf(su))
 } catch (_: Exception) { null }
 
-fun ActionDto.toAction(): Action? = when (k) {
+fun ActionDto.toAction(): Action? { return when (k) {
     "draw" -> Action.DrawStock
     "take" -> cards.map { parseCard(it) ?: return null }.let { Action.TakeDiscard(it) }
     "meld" -> cards.map { parseCard(it) ?: return null }.let { Action.MeldCards(it) }
@@ -110,6 +110,6 @@ fun ActionDto.toAction(): Action? = when (k) {
     "discard" -> parseCard(card ?: return null)?.let { Action.Discard(it) }
     "fight" -> Action.CallFight
     else -> null
-}
+} }
 
 fun GameResult.toDto(hands: List<List<String>>) = ResultDto(winner, kind.name, points, fighters, burned, hands)
