@@ -600,6 +600,7 @@ internal fun OnlinePicker(active: Boolean, enter: () -> Float, settingsOpen: Boo
                     modifier = Modifier.offset((260 + i * 105).dp, (22 + (if (i == 0) 6 else -6)).dp), card = c,
                 )
             }
+        }
         } else {
         // ONLINE MODE PICK: the same three cards as the offline Choose Mode page
         ModeCard(
