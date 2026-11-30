@@ -572,7 +572,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     val state = TableState()
     private val prefs = app.getSharedPreferences("tongits", Context.MODE_PRIVATE)
     private val players = listOf(PlayerState("You", true), PlayerState("Opponent 1"), PlayerState("Opponent 2"))
-    private var engine = TongitsEngine(players)
+    private var engine = TongitsEngine(players, mandatorySapaw = { GameSettings.mandatorySapaw })
     private var controller = GameController(engine, TongitsTableUi(state, ::settle, ::willPayout), viewModelScope, humanIndex = 0, styleOf = { seat -> styleFor(state.cast[seat].name) })
     private var dealer = 0   // you start the first round
 
@@ -702,7 +702,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         // The bet you picked on the bet screen, if your balance allows it; otherwise the highest one it does.
         state.stake = if (state.chips >= needFor(chosenStake)) chosenStake else stakeFor(state.chips)
         mode = m
-        engine = TongitsEngine(players, jokers = m.jokers)
+        engine = TongitsEngine(players, jokers = m.jokers, mandatorySapaw = { GameSettings.mandatorySapaw })
         // Time Trial: the opponents think and move faster, so the table keeps up with your clock.
         val trial = m == GameMode.TIME_TRIAL
         controller = GameController(

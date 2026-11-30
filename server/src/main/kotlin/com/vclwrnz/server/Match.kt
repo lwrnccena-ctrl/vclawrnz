@@ -1,0 +1,332 @@
+package com.vclwrnz.server
+
+import com.vclwrnz.tongitstv.game.*
+import io.ktor.websocket.Frame
+import io.ktor.websocket.WebSocketSession
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.security.SecureRandom
+import kotlin.random.asKotlinRandom
+
+/** One phone's open connection. */
+class Conn(val session: WebSocketSession, val identity: Identity) {
+    suspend fun send(m: S2C) {
+        try { session.send(Frame.Text(Wire.encodeToString(m))) } catch (_: Exception) { /* a dead connection is handled by Leave */ }
+    }
+}
+
+val Wire = Json { encodeDefaults = false; ignoreUnknownKeys = true }
+
+sealed interface Cmd {
+    class Join(val conn: Conn) : Cmd
+    class Leave(val conn: Conn) : Cmd
+    class Start(val conn: Conn) : Cmd
+    class Act(val conn: Conn, val id: String?, val action: ActionDto) : Cmd
+    class Answer(val conn: Conn, val yes: Boolean) : Cmd
+}
+
+/**
+ * One room and its game. EVERYTHING about the match (the engine, the timers, the seats) is touched only by the single
+ * coroutine in [run], which takes one command at a time from [inbox] - so there are no races and no locks. The deck and
+ * every hidden hand live only here; a phone is only ever sent what it is allowed to see.
+ */
+class Match(
+    val code: String,
+    private val quick: Boolean,
+    private val scope: CoroutineScope,
+    private val onEnd: (Match) -> Unit,
+) {
+    class Seat(val name: String, val uid: String?, var conn: Conn?, val bot: Boolean) {
+        var misses = 0                  // turns in a row this human let the clock run out
+        val seenIds = HashSet<String>() // action ids already handled (a resend is ignored)
+        val away: Boolean get() = !bot && (conn == null || misses >= 2)
+    }
+
+    private class Pending(val caller: Int, val waiting: MutableSet<Int>, val answers: MutableMap<Int, Boolean>, val deadline: Long)
+
+    val inbox = Channel<Cmd>(Channel.UNLIMITED)
+    private val seats = arrayOfNulls<Seat>(3)
+    @Volatile private var started = false
+    @Volatile private var finished = false
+
+    /** Can another human still sit down? (read from other threads, so it only looks at volatile flags and the seat array) */
+    val isOpen: Boolean get() = !started && !finished && seats.any { it == null }
+    val isQuick: Boolean get() = quick
+    fun hasHuman(uid: String): Boolean = seats.any { it?.uid == uid }
+
+    private var engine: TongitsEngine? = null
+    private val memory = TableMemory()
+    private val styles = Array(3) { AiStyles.BALANCED }
+    private val captured = ArrayList<GameEvent>()
+    private var deadline = Long.MAX_VALUE
+    private var pending: Pending? = null
+    private var fillAt = Long.MAX_VALUE          // quick match: when empty seats turn into bots
+    private var overAt = Long.MAX_VALUE
+    private var lastActive = System.currentTimeMillis()
+
+    fun launch() { scope.launch { run() } }
+
+    // ---------------------------------------------------------------- main loop
+
+    private suspend fun run() {
+        try {
+            while (!finished) {
+                val now = System.currentTimeMillis()
+                val wake = minOf(deadline, fillAt, overAt, lastActive + IDLE_MS)
+                val cmd = withTimeoutOrNull((wake - now).coerceIn(0L, 60_000L)) { inbox.receive() }
+                if (cmd != null) handle(cmd) else onTimer()
+            }
+        } finally {
+            finished = true
+            onEnd(this)
+        }
+    }
+
+    private suspend fun onTimer() {
+        val now = System.currentTimeMillis()
+        when {
+            now >= overAt -> finished = true
+            now >= lastActive + IDLE_MS && (!started || seats.none { it?.conn != null }) -> finished = true
+            !started && now >= fillAt -> startGame()
+            started && now >= deadline -> {
+                val p = pending
+                if (p != null) resolveFight()            // nobody answered in time: they fold
+                else autoplay(timedOut = true)
+            }
+        }
+    }
+
+    private suspend fun handle(cmd: Cmd) {
+        lastActive = System.currentTimeMillis()
+        when (cmd) {
+            is Cmd.Join -> join(cmd.conn)
+            is Cmd.Leave -> leave(cmd.conn)
+            is Cmd.Start -> if (!started && seatOf(cmd.conn) == 0) startGame()   // only the host (seat 0)
+            is Cmd.Act -> act(cmd)
+            is Cmd.Answer -> answer(cmd)
+        }
+    }
+
+    // ---------------------------------------------------------------- seats
+
+    private fun seatOf(conn: Conn): Int = seats.indexOfFirst { it?.conn === conn }
+
+    private suspend fun join(conn: Conn) {
+        val uid = conn.identity.uid
+        val back = seats.indexOfFirst { it?.uid == uid }
+        if (back >= 0) {                       // coming back to a seat (reconnect)
+            seats[back]!!.conn = conn
+            seats[back]!!.misses = 0
+            conn.send(S2C("hello", you = back, resume = true, code = code))
+            if (started) conn.send(S2C("events", events = emptyList(), view = view(back))) else sendLobby()
+            return
+        }
+        val free = seats.indexOfFirst { it == null }
+        if (started || free < 0) { conn.send(S2C("error", msg = "That match is full or already started")); return }
+        seats[free] = Seat(conn.identity.name, uid, conn, bot = false)
+        conn.send(S2C("hello", you = free, resume = false, code = code))
+        if (quick && fillAt == Long.MAX_VALUE) fillAt = System.currentTimeMillis() + QUICK_FILL_MS
+        if (seats.all { it != null }) startGame() else sendLobby()
+    }
+
+    private suspend fun leave(conn: Conn) {
+        val i = seatOf(conn)
+        if (i < 0) return
+        if (!started) { seats[i] = null; sendLobby() } else seats[i]!!.conn = null   // mid-game: a bot covers the seat until they return
+    }
+
+    private suspend fun sendLobby() {
+        val list = seats.map { s -> if (s == null) SeatDto("(empty)", bot = false, here = false) else SeatDto(s.name, s.bot, s.conn != null) }
+        for (s in seats) s?.conn?.send(S2C("lobby", code = code, seats = list, you = seats.indexOf(s)))
+    }
+
+    // ---------------------------------------------------------------- game
+
+    private suspend fun startGame() {
+        started = true
+        fillAt = Long.MAX_VALUE
+        val botNames = ArrayDeque(listOf("Mang Tonyo", "Aling Rosa", "Kuya Ben", "Ate Lyn", "Lolo Cardo").shuffled())
+        for (i in 0 until 3) if (seats[i] == null) seats[i] = Seat(botNames.removeFirst(), null, null, bot = true)
+        val players = seats.map { PlayerState(it!!.name, isHuman = !it.bot) }
+        val e = TongitsEngine(players, SecureRandom().asKotlinRandom(), jokers = false)   // house rules: the server's, not the phone's
+        engine = e
+        memory.reset()
+        e.listener = { captured.add(it); memory.observe(it) }
+        e.fightResponder = { p -> fightAnswer(e.players.indexOf(p)) }
+        e.deal(0)
+        broadcast("start")
+        scheduleTurn()
+    }
+
+    /** A human's own answer if they gave one; a bot decides by itself; a human who did not answer folds. */
+    private fun fightAnswer(seat: Int): Boolean {
+        val e = engine!!
+        pending?.answers?.get(seat)?.let { return it }
+        val s = seats[seat]!!
+        if (!s.bot && !s.away) return false
+        val st = styles[seat]
+        return TongitsAi.wantsToChallenge(
+            e.players[seat], st, caller = e.currentPlayer,
+            callerEstimate = if (st.smart) memory.estimateCallerPoints(e, e.players[seat], e.currentPlayer) else null,
+        )
+    }
+
+    private fun scheduleTurn() {
+        val e = engine ?: return
+        val s = seats[e.current]!!
+        val now = System.currentTimeMillis()
+        deadline = when {
+            s.bot -> now + THINK_MS
+            s.away -> now + AWAY_MS
+            else -> now + TURN_MS
+        }
+    }
+
+    private suspend fun act(cmd: Cmd.Act) {
+        val e = engine
+        val me = seatOf(cmd.conn)
+        if (e == null || me < 0) return
+        val seat = seats[me]!!
+        if (cmd.id != null && !seat.seenIds.add(cmd.id)) return            // already handled
+        if (pending != null || e.current != me || e.phase == Phase.GAME_OVER) {
+            cmd.conn.send(S2C("error", msg = "Not your turn")); cmd.conn.send(S2C("events", events = emptyList(), view = view(me))); return
+        }
+        val action = cmd.action.toAction()
+        if (action == null) { cmd.conn.send(S2C("error", msg = "Bad move")); return }
+        seat.misses = 0
+        if (!perform(me, action)) {
+            cmd.conn.send(S2C("error", msg = "Illegal move"))
+            cmd.conn.send(S2C("events", events = emptyList(), view = view(me)))
+        }
+    }
+
+    /** Applies a move for [seat]. A fight first asks the human opponents; everything else is applied right away. */
+    private suspend fun perform(seat: Int, action: Action): Boolean {
+        val e = engine!!
+        if (action is Action.CallFight) {
+            if (e.phase != Phase.DRAW || !e.players[seat].canFight) return false
+            val ask = e.players.indices.filter { it != seat && e.players[it].canChallenge && !seats[it]!!.bot && !seats[it]!!.away }.toMutableSet()
+            if (ask.isEmpty()) { pending = null; return applyAndSend(seat, action) }
+            val until = System.currentTimeMillis() + FIGHT_MS
+            pending = Pending(seat, ask, HashMap(), until)
+            deadline = until
+            for (i in ask) seats[i]!!.conn?.send(S2C("ask", caller = seat, deadline = until))
+            return true
+        }
+        return applyAndSend(seat, action)
+    }
+
+    private suspend fun applyAndSend(seat: Int, action: Action): Boolean {
+        val e = engine!!
+        val turnBefore = e.current
+        if (!e.apply(action)) return false
+        pending = null
+        flush(turnBefore)
+        return true
+    }
+
+    private suspend fun answer(cmd: Cmd.Answer) {
+        val p = pending ?: return
+        val me = seatOf(cmd.conn)
+        if (me !in p.waiting) return
+        p.waiting.remove(me)
+        p.answers[me] = cmd.yes
+        if (p.waiting.isEmpty()) resolveFight()
+    }
+
+    private suspend fun resolveFight() {
+        if (pending == null) return
+        val e = engine!!
+        val turnBefore = e.current
+        e.apply(Action.CallFight)          // fightResponder reads the collected answers
+        pending = null
+        flush(turnBefore)
+    }
+
+    /** The bots' move, or the move for a human who ran out of time or is gone. */
+    private suspend fun autoplay(timedOut: Boolean) {
+        val e = engine ?: return
+        val i = e.current
+        val s = seats[i]!!
+        if (timedOut && !s.bot) s.misses++
+        var action = TongitsAi.chooseAction(e, i, styles[i], memory)
+        // A human who timed out never starts a fight for themselves; the bot only plays the safe moves.
+        if (timedOut && !s.bot && action is Action.CallFight) action = Action.DrawStock
+        if (!perform(i, action)) {
+            val fallback = if (e.phase == Phase.DRAW) Action.DrawStock else Action.Discard(e.players[i].hand.first())
+            perform(i, fallback)
+        }
+    }
+
+    /** After the engine changed: tell every phone, then set the next timer. */
+    private suspend fun flush(turnBefore: Int) {
+        val e = engine!!
+        if (e.phase == Phase.GAME_OVER) {
+            deadline = Long.MAX_VALUE
+            broadcast("events")
+            val hands = e.players.map { p -> p.hand.map { it.code() } }
+            val r = e.result!!
+            for (i in 0 until 3) seats[i]?.conn?.send(S2C("over", result = r.toDto(hands)))
+            overAt = System.currentTimeMillis() + OVER_LINGER_MS
+            return
+        }
+        scheduleTurn()
+        if (e.current == turnBefore && !seats[e.current]!!.bot) deadline = maxOf(deadline, System.currentTimeMillis() + SAME_TURN_MS)
+        broadcast("events")
+    }
+
+    // ---------------------------------------------------------------- what each phone may see
+
+    private suspend fun broadcast(type: String) {
+        val evs = ArrayList(captured)
+        captured.clear()
+        for (i in 0 until 3) {
+            val c = seats[i]?.conn ?: continue
+            c.send(S2C(type, events = evs.map { dto(it, viewer = i) }, view = view(i)))
+        }
+    }
+
+    private fun dto(ev: GameEvent, viewer: Int): EventDto = when (ev) {
+        is GameEvent.Dealt -> EventDto("dealt", ev.player, card = if (ev.player == viewer) ev.card.code() else null)
+        is GameEvent.Drew -> EventDto("drew", ev.player, card = if (ev.fromDiscard || ev.player == viewer) ev.card.code() else null, fromDiscard = ev.fromDiscard)
+        is GameEvent.Melded -> EventDto("melded", ev.player, cards = ev.meld.cards.map { it.code() })
+        is GameEvent.Sapawed -> EventDto("sapawed", ev.player, card = ev.card.code(), target = ev.target, meld = ev.meldIndex)
+        is GameEvent.Discarded -> EventDto("discarded", ev.player, card = ev.card.code(), toDeck = ev.toDeck)
+        is GameEvent.FightCalled -> EventDto("fight", ev.player, challengers = ev.challengers)
+        is GameEvent.TurnChanged -> EventDto("turn", ev.player)
+        is GameEvent.GameOver -> EventDto("gameover", result = ev.result.toDto(engine!!.players.map { p -> p.hand.map { it.code() } }))
+    }
+
+    private fun view(viewer: Int): ViewDto {
+        val e = engine!!
+        return ViewDto(
+            you = viewer,
+            names = seats.map { it!!.name },
+            bots = seats.map { it!!.bot },
+            hand = e.players[viewer].hand.map { it.code() },
+            handSizes = e.players.map { it.hand.size },
+            melds = e.players.map { p -> p.melds.map { m -> m.cards.map { it.code() } } },
+            stock = e.stock.size,
+            discard = e.discardPile.map { it.code() },
+            current = e.current,
+            phase = e.phase.name,
+            burned = e.players.map { it.burned },
+            deadline = if (deadline == Long.MAX_VALUE) 0L else deadline,
+        )
+    }
+
+    companion object {
+        const val THINK_MS = 800L          // a bot's pause before each move
+        const val TURN_MS = 30_000L        // a human's time for a whole turn
+        const val SAME_TURN_MS = 12_000L   // at least this much time left after each move within a turn
+        const val AWAY_MS = 1_200L         // a disconnected / idle human is played by a bot after this
+        const val FIGHT_MS = 10_000L       // time to answer a fight
+        const val QUICK_FILL_MS = 10_000L  // quick match: wait this long for people, then bots fill the seats
+        const val OVER_LINGER_MS = 60_000L // the room stays open this long after the round ends
+        const val IDLE_MS = 10 * 60_000L   // an empty / abandoned room is closed after this
+    }
+}

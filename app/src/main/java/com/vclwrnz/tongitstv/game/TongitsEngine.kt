@@ -13,6 +13,8 @@ class TongitsEngine(
     private val rng: Random = Random.Default,
     /** Joker Saga: two jokers are added to the deck (54 cards). Jokers are wild cards that fit into melds. */
     val jokers: Boolean = false,
+    /** Is the mandatory-sapaw house rule on? The phone passes its setting; the online server always plays with it on. Keeps this file free of Android code so the server can share it. */
+    private val mandatorySapaw: () -> Boolean = { true },
 ) {
     val stock = ArrayDeque<Card>()
     val discardPile = ArrayDeque<Card>()
@@ -121,7 +123,7 @@ class TongitsEngine(
     }
 
     /** Sapaw is mandatory for the card you dump: you can't discard a card that fits an exposed meld. */
-    fun mustSapaw(card: Card): Boolean = GameSettings.mandatorySapaw && players.any { t -> t.melds.any { m -> m.canSapaw(card) } }
+    fun mustSapaw(card: Card): Boolean = mandatorySapaw() && players.any { t -> t.melds.any { m -> m.canSapaw(card) } }
 
     private fun discard(card: Card): Boolean {
         val me = currentPlayer
