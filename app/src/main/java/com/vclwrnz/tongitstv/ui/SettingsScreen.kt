@@ -55,7 +55,7 @@ private val SideBg = Color(0xFF14070C)
 private val EdgeGold = Color(0xFF5A400C)
 private val RowBg = Color(0xFF260C18)
 
-private val Categories = listOf("SOUND", "GAMEPLAY", "RULES", "DISPLAY", "ACCOUNT")
+private val Categories = listOf("SOUND", "GAMEPLAY", "RULES", "DISPLAY", "ACCOUNT", "ONLINE")
 private const val ROW_H = 130f
 private const val ROW_STEP = 150f
 private const val VIEW_Y = 160f
@@ -67,7 +67,7 @@ private const val VIEW_H = 832f
  * OK switches (on a slider OK starts adjusting, then Left/Right change it). Everything is saved the moment it changes.
  */
 @Composable
-internal fun SettingsScreen(open: Boolean, onProfile: () -> Unit = {}, onClose: () -> Unit = {}) {
+internal fun SettingsScreen(open: Boolean, onProfile: () -> Unit = {}, onClose: () -> Unit = {}, onOnline: (String, String?) -> Unit = { _, _ -> }) {
     val ctx = LocalContext.current
     val d = LocalDensity.current.density
     val fade by animateFloatAsState(if (open) 1f else 0f, tween(220), label = "settingsFade")
@@ -91,7 +91,7 @@ internal fun SettingsScreen(open: Boolean, onProfile: () -> Unit = {}, onClose: 
         else if (bottom > scroll.value + view) scroll.animateScrollTo((bottom - view + 20f * d).toInt())
     }
     val tv = BuildConfig.IS_TV
-    val count = when (cat) { 0 -> 2; 1 -> 2; 2 -> 4; 3 -> 1; else -> if (tv) 1 else 2 }
+    val count = when (cat) { 0 -> 2; 1 -> 2; 2 -> 4; 3 -> 1; 4 -> if (tv) 1 else 2; else -> 3 }
     val contentH = count * ROW_STEP + 10f
     Box(
         Modifier.fillMaxSize().graphicsLayer { alpha = fade }.background(PanelBg)
@@ -181,7 +181,7 @@ internal fun SettingsScreen(open: Boolean, onProfile: () -> Unit = {}, onClose: 
                                 pillText = if (GameSettings.lowGraphics) "LOW" else "HIGH",
                             ) { GameSettings.updateGraphics(if (GameSettings.lowGraphics) GraphicsLevel.HIGH else GraphicsLevel.LOW) }
                         }
-                        else -> {
+                        4 -> {
                             SettingRow(
                                 "Profile", "Your picture, name, rank and stats", true, at(0f, 0f, 1400f, ROW_H), 0f, { focusY = it },
                                 pillText = "OPEN",
@@ -197,6 +197,20 @@ internal fun SettingsScreen(open: Boolean, onProfile: () -> Unit = {}, onClose: 
                                 CloudSave.signedIn, at(0f, ROW_STEP, 1400f, ROW_H), ROW_STEP, { focusY = it },
                                 pillText = if (CloudSave.signedIn) "LINKED" else "SIGN IN",
                             ) { CloudSave.signIn() }
+                        }
+                        else -> {
+                            SettingRow(
+                                "Quick match", "Play online as a guest. Empty seats are filled with bots after 10 seconds", true,
+                                at(0f, 0f, 1400f, ROW_H), 0f, { focusY = it }, pillText = "PLAY",
+                            ) { onOnline("quick", null) }
+                            SettingRow(
+                                "Private room", "Make a room and share its 4-letter code with friends", true,
+                                at(0f, ROW_STEP, 1400f, ROW_H), ROW_STEP, { focusY = it }, pillText = "CREATE",
+                            ) { onOnline("create", null) }
+                            SettingRow(
+                                "Join a room", "Type the 4-letter code a friend gave you", true,
+                                at(0f, ROW_STEP * 2, 1400f, ROW_H), ROW_STEP * 2, { focusY = it }, pillText = "JOIN",
+                            ) { askRoomCode(ctx) { code -> onOnline("join", code) } }
                         }
                     }
                 }

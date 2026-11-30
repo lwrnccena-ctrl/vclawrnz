@@ -27,6 +27,7 @@ sealed interface Cmd {
     class Start(val conn: Conn) : Cmd
     class Act(val conn: Conn, val id: String?, val action: ActionDto) : Cmd
     class Answer(val conn: Conn, val yes: Boolean) : Cmd
+    class Next(val conn: Conn) : Cmd
 }
 
 /**
@@ -66,6 +67,7 @@ class Match(
     private var pending: Pending? = null
     private var fillAt = Long.MAX_VALUE          // quick match: when empty seats turn into bots
     private var overAt = Long.MAX_VALUE
+    private val readyNext = HashSet<Int>()      // seats whose player pressed "next round"
     private var lastActive = System.currentTimeMillis()
 
     fun launch() { scope.launch { run() } }
@@ -108,6 +110,7 @@ class Match(
             is Cmd.Start -> if (!started && seatOf(cmd.conn) == 0) startGame()   // only the host (seat 0)
             is Cmd.Act -> act(cmd)
             is Cmd.Answer -> answer(cmd)
+            is Cmd.Next -> next(cmd)
         }
     }
 
@@ -145,6 +148,30 @@ class Match(
     }
 
     // ---------------------------------------------------------------- game
+
+    /** Everyone still here wants another round: the winner deals. */
+    private suspend fun next(cmd: Cmd.Next) {
+        val e = engine ?: return
+        if (e.phase != Phase.GAME_OVER) return
+        val me = seatOf(cmd.conn)
+        if (me < 0) return
+        readyNext.add(me)
+        val waiting = (0 until 3).filter { i -> seats[i]!!.let { !it.bot && it.conn != null } }
+        if (waiting.all { it in readyNext }) newRound()
+    }
+
+    private suspend fun newRound() {
+        val e = engine ?: return
+        val winner = e.result?.winner ?: 0
+        readyNext.clear()
+        overAt = Long.MAX_VALUE
+        pending = null
+        captured.clear()
+        memory.reset()
+        e.deal(winner)
+        broadcast("start")
+        scheduleTurn()
+    }
 
     private suspend fun startGame() {
         started = true
@@ -326,7 +353,7 @@ class Match(
         const val AWAY_MS = 1_200L         // a disconnected / idle human is played by a bot after this
         const val FIGHT_MS = 10_000L       // time to answer a fight
         const val QUICK_FILL_MS = 10_000L  // quick match: wait this long for people, then bots fill the seats
-        const val OVER_LINGER_MS = 60_000L // the room stays open this long after the round ends
+        const val OVER_LINGER_MS = 5 * 60_000L // the room stays open this long after a round ends, waiting for the next one
         const val IDLE_MS = 10 * 60_000L   // an empty / abandoned room is closed after this
     }
 }

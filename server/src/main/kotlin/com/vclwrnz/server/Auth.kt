@@ -1,31 +1,20 @@
 package com.vclwrnz.server
 
-import com.google.firebase.FirebaseApp
-import com.google.firebase.auth.FirebaseAuth
+import java.security.MessageDigest
 
 data class Identity(val uid: String, val name: String)
 
 /**
- * Who is this? Real use: the phone sends its Firebase ID token and we check it with Google (firebase-admin finds its credentials
- * on Cloud Run by itself). For testing without Firebase, start the server with DEV_AUTH=1 and send the token "dev:SomeName".
+ * Everyone plays as a GUEST. The phone makes a long random secret once and keeps it; it sends "guest:<secret>" and we turn the
+ * secret into an id (a hash, so the secret itself is never stored). Whoever knows the secret is that player, which is also how a
+ * dropped player gets their seat back. Run behind https (Cloud Run does), so the secret is never sent in the clear.
  */
 object Auth {
-    private val dev = System.getenv("DEV_AUTH") == "1"
-
-    init {
-        if (!dev && FirebaseApp.getApps().isEmpty()) FirebaseApp.initializeApp()
-    }
-
-    fun verify(token: String?, fallbackName: String?): Identity? {
-        if (token.isNullOrBlank()) return null
-        if (dev) {
-            if (!token.startsWith("dev:")) return null
-            val n = token.removePrefix("dev:").take(20).ifBlank { "Player" }
-            return Identity("dev-$n", n)
-        }
-        return try {
-            val t = FirebaseAuth.getInstance().verifyIdToken(token)
-            Identity(t.uid, (fallbackName ?: t.name ?: "Player").take(20))
-        } catch (_: Exception) { null }
+    fun verify(token: String?, name: String?): Identity? {
+        if (token == null || !token.startsWith("guest:")) return null
+        val secret = token.removePrefix("guest:")
+        if (secret.length < 32 || secret.length > 200) return null
+        val uid = MessageDigest.getInstance("SHA-256").digest(secret.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
+        return Identity(uid, (name ?: "Player").trim().take(16).ifBlank { "Player" })
     }
 }

@@ -15,8 +15,10 @@ android {
         applicationId = "com.vclwrnz.tongitstv"
         minSdk = 24
         targetSdk = 34
-        versionCode = 98
-        versionName = "7.28"
+        versionCode = 99
+        versionName = "7.29"
+        // Where the online server lives (set serverUrl in gradle.properties, e.g. wss://tongits-xxxx.a.run.app/ws)
+        buildConfigField("String", "SERVER_URL", "\"${project.findProperty("serverUrl") ?: "wss://YOUR-SERVER/ws"}\"")
     }
 
     // 1. Differentiate Mobile vs. Lightweight Android TV
@@ -105,6 +107,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.3")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")   // online play (WebSocket)
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")   // installs the baseline profile
     // Google sign-in and cloud save are in the phone build only; the TV build stays lean without them.
     "mobileImplementation"(platform("com.google.firebase:firebase-bom:33.1.2"))

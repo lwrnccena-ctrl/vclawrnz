@@ -88,6 +88,7 @@ fun Application.module() {
                         }
                         "start" -> room?.inbox?.send(Cmd.Start(c))
                         "act" -> { val a = msg.a; if (a != null) room?.inbox?.send(Cmd.Act(c, msg.id, a)) }
+                        "next" -> room?.inbox?.send(Cmd.Next(c))
                         "challenge" -> room?.inbox?.send(Cmd.Answer(c, msg.yes == true))
                         "leave" -> { room?.let { m -> m.inbox.send(Cmd.Leave(c)); Rooms.unseat(c.identity.uid, m) }; room = null }
                     }

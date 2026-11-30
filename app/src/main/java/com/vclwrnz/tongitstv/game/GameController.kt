@@ -26,6 +26,13 @@ interface TableUi {
     suspend fun askChallenge(caller: Int): Boolean
 }
 
+/** What the table screen talks to: the offline [GameController] (AI opponents) or the online session (the server). */
+interface GameSession {
+    fun start(dealer: Int)
+    fun stop()
+    suspend fun submit(action: Action): Boolean
+}
+
 /**
  * Runs both AI opponents. Use a Main-dispatcher scope (viewModelScope) so the
  * engine is only ever touched from one thread.
@@ -39,7 +46,7 @@ class GameController(
     private val stepMs: Long = 450,
     /** Playstyle of each seat (the table sets this from the opponent characters). */
     private val styleOf: (Int) -> AiStyle = { AiStyles.BALANCED },
-) {
+) : GameSession {
     /** What the table has shown so far this round (public information only), for the smart AI. */
     private val memory = TableMemory()
     private var events = Channel<GameEvent>(Channel.UNLIMITED)
@@ -66,7 +73,7 @@ class GameController(
         }
     }
 
-    fun start(dealer: Int) {
+    override fun start(dealer: Int) {
         pump?.cancel(); loop?.cancel()
         // Fresh queue per round, so nothing stale survives a restart.
         val ch = Channel<GameEvent>(Channel.UNLIMITED)
@@ -83,10 +90,10 @@ class GameController(
         loop = scope.launch { gameLoop() }
     }
 
-    fun stop() { pump?.cancel(); loop?.cancel() }
+    override fun stop() { pump?.cancel(); loop?.cancel() }
 
     /** Called by the table when the human acts. Returns false if illegal. */
-    suspend fun submit(action: Action): Boolean {
+    override suspend fun submit(action: Action): Boolean {
         if (engine.current != humanIndex) return false
         val ok = engine.apply(action)
         awaitIdle()

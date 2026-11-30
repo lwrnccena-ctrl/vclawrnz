@@ -20,7 +20,8 @@ enum class GameMode(val title: String, val jokers: Boolean) {
     TIME_TRIAL("TIME TRIAL", false),
 }
 
-data class Card(val rank: Rank, val suit: Suit) {
+/** [phantom] is 0 for every real card. Online play uses non-zero values as stand-ins for an opponent's face-down cards (see OnlineSession). */
+data class Card(val rank: Rank, val suit: Suit, val phantom: Int = 0) {
     val points: Int get() = rank.points
     /** The black joker is Card(JOKER, SPADES), the red one Card(JOKER, HEARTS). */
     val isJoker: Boolean get() = rank == Rank.JOKER

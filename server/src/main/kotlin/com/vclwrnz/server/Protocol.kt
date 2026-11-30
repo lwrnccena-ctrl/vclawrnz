@@ -7,13 +7,14 @@ import kotlinx.serialization.Serializable
  * The messages between the phone and the server (JSON over a WebSocket). Cards travel as "RANK:SUIT" (e.g. "SEVEN:SPADES", "JOKER:HEARTS").
  *
  * Phone -> server  (C2S), field "t":
- *   hello     token, name        first message; token is the Firebase ID token (or "dev:Name" when the server runs with DEV_AUTH=1)
+ *   hello     token, name        first message; token is "guest:<long random secret>" (everyone plays as a guest)
  *   create                       new private room, you are the host
  *   join      code               join a private room
  *   quick                        quick match (empty seats fill with bots after a few seconds)
  *   start                        host only: start now, empty seats become bots
  *   act       id, a              play a move. id = any unique string (a repeated id is ignored)
  *   challenge yes                answer "fight?" when someone calls a fight
+ *   next                         after a round: ready for the next one (the winner deals)
  *   leave                        leave the room
  *
  * Server -> phone  (S2C), field "t":

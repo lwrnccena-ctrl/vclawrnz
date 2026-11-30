@@ -24,7 +24,6 @@ dependencies {
     implementation("io.ktor:ktor-server-websockets-jvm:2.3.12")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
-    implementation("com.google.firebase:firebase-admin:9.2.0")   // checks the Google sign-in token of every player
     implementation("ch.qos.logback:logback-classic:1.4.14")
 }
 

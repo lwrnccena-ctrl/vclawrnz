@@ -153,6 +153,7 @@ private val byRank = compareBy<Card>({ it.rank.order }, { it.suit.ordinal })
 private val bySuit = compareBy<Card>({ it.suit.ordinal }, { it.rank.order })
 
 class TableState(val human: Int = 0) {
+    var online by mutableStateOf(false)                   // an online table: no chips change hands, opponents are real people
     var cast by mutableStateOf(listOf(YOU, ROSTER[0], ROSTER[1]))   // you + the two opponents (look + name)
     val names: List<String> get() = cast.mapIndexed { i, c -> if (i == human) com.vclwrnz.tongitstv.game.Profile.username else c.name }
     val sprites = mutableStateMapOf<Card, Sprite>()
@@ -193,7 +194,7 @@ class TableState(val human: Int = 0) {
     val chat = mutableStateMapOf<Int, Pair<String, Int>>()   // speech bubbles: seat -> (text, id)
     private var chatId = 0
     fun say(p: Int, k: Say) {
-        if (p == human || !GameSettings.interaction) return
+        if (p == human || online || !GameSettings.interaction) return
         val line = cast[p].line(k)
         chat[p] = line to chatId++
         Speech.speak(cast[p].name, line)   // the same line, out loud, in Tagalog or English
@@ -573,7 +574,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("tongits", Context.MODE_PRIVATE)
     private val players = listOf(PlayerState("You", true), PlayerState("Opponent 1"), PlayerState("Opponent 2"))
     private var engine = TongitsEngine(players, mandatorySapaw = { GameSettings.mandatorySapaw })
-    private var controller = GameController(engine, TongitsTableUi(state, ::settle, ::willPayout), viewModelScope, humanIndex = 0, styleOf = { seat -> styleFor(state.cast[seat].name) })
+    private var controller: GameSession = GameController(engine, TongitsTableUi(state, ::settle, ::willPayout), viewModelScope, humanIndex = 0, styleOf = { seat -> styleFor(state.cast[seat].name) })
     private var dealer = 0   // you start the first round
 
     init {
@@ -696,6 +697,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     /** Bet screen choice: sets up a fresh table for that mode, stake and two opponents, and deals the first round. */
     fun startMode(m: GameMode, opponents: List<String>, chosenStake: Int = currentStake(), deal: Boolean = true) {
         controller.stop()
+        state.online = false
         pendingMode = null
         state.chips = balance()
         state.coverStake = 0
@@ -731,6 +733,38 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Opens an ONLINE table from a connected [link] (the table screen calls this once the server has dealt). A friendly game:
+     * the stake is 0, so no chips change hands. The opponents are real players (or the server's bots); you always sit at seat 0
+     * and the others are turned around to match.
+     */
+    fun startOnline(link: OnlineLink) {
+        controller.stop()
+        pendingMode = null
+        state.online = true
+        state.chips = balance()
+        state.coverStake = 0
+        state.stake = 0
+        mode = GameMode.CLASSIC
+        controller = OnlineSession(
+            link, state, players, TongitsTableUi(state, ::settle, { false }), viewModelScope,
+            onProblem = { msg, fatal -> flash(msg); if (fatal) exitToMenu() },
+        )
+        state.streak = 0
+        state.deckSize = 52
+        val looks = ROSTER.shuffled()
+        val opp = link.opponentNames().mapIndexed { i, n -> val l = looks[i % looks.size]; Persona(n, l.bg, l.skin, l.hair, l.shirt, l.style, l.beard, l.glasses, l.family) }
+        state.cast = listOf(YOU) + opp
+        state.sessionStart = listOf(state.chips, 0, 0)
+        state.potCarry = 0; state.hitter = -1; state.hits = 0
+        for (p in 1..2) state.oppChips[p] = 0
+        for (p in 0..2) state.roundsWon[p] = 0
+        state.round = 0
+        dealer = 0
+        state.reset(); state.dealingNow = false
+        state.pot = 0
+    }
+
     /** Deals the first round of a table opened with startMode(deal = false). */
     fun dealFirstRound() { if (mode != null && state.round == 0) newRound() }
 
@@ -759,6 +793,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     /** Back from the table to the main page. */
     fun exitToMenu() {
         controller.stop()
+        state.online = false
         clockJob?.cancel(); state.clockOn = false; state.challengeLeft = 0f; state.streak = 0
         // Backed out of a dealt round before touching a card or making any move: the bet and the pot payment come back.
         if (state.anteHeld && !state.humanActed && state.result == null) {
@@ -875,8 +910,8 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putInt("bank", state.chips).putInt(key("pot_carry"), state.potCarry)
             .putInt(key("hitter"), state.hitter).putInt(key("hits"), state.hits).apply()
         // Coins: one for each new bet tier your balance has reached, and now and then one turns up in the deck.
-        val tierCoins = claimTierCoins(state.chips)
-        val deckCoin = if (Math.random() < COIN_DECK_CHANCE) 1 else 0
+        val tierCoins = if (state.online) 0 else claimTierCoins(state.chips)
+        val deckCoin = if (!state.online && Math.random() < COIN_DECK_CHANCE) 1 else 0
         if (tierCoins + deckCoin > 0) {
             addCoins(tierCoins + deckCoin)
             val why = listOfNotNull(
@@ -1201,13 +1236,14 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
 
     /** After a round: hide the result, open every hand and let you look at the whole table. */
     fun viewTable() {
-        state.deckList = engine.stock.reversed()   // next card to draw first
+        state.deckList = if (state.online) emptyList() else engine.stock.reversed()   // next card to draw first
         state.viewing = true
         for (p in 0..2) state.handOf(p).forEach { sp -> state.sprites[sp.card] = sp.copy(faceUp = true, deal = false) }
     }
 
     /** Opens the cards still left in the deck, next card to draw first. */
     fun openDeck() {
+        if (state.online) { flash("The deck is hidden in online games"); return }
         state.deckList = engine.stock.reversed()
         state.showDeck = true
     }
