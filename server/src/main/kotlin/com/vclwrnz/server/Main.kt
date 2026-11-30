@@ -36,15 +36,15 @@ object Rooms {
         }
     }
 
-    fun create(quick: Boolean): Match {
-        val m = Match(newCode(), quick, scope) { done -> byCode.remove(done.code); byUid.values.removeIf { it === done } }
+    fun create(quick: Boolean, mode: String): Match {
+        val m = Match(newCode(), quick, scope, mode) { done -> byCode.remove(done.code); byUid.values.removeIf { it === done } }
         byCode[m.code] = m
         m.launch()
         return m
     }
 
     fun find(code: String): Match? = byCode[code.uppercase().trim()]
-    fun openQuick(): Match? = byCode.values.firstOrNull { it.isQuick && it.isOpen }
+    fun openQuick(mode: String): Match? = byCode.values.firstOrNull { it.isQuick && it.isOpen && it.mode == mode }
     fun current(uid: String): Match? = byUid[uid]
     fun seat(uid: String, m: Match) { byUid[uid] = m }
     fun unseat(uid: String, m: Match) { byUid.remove(uid, m) }
@@ -81,8 +81,8 @@ fun Application.module() {
                     }
                     val c = conn
                     when (msg.t) {
-                        "create" -> if (room == null) { val m = Rooms.create(quick = false); room = m; Rooms.seat(c.identity.uid, m); m.inbox.send(Cmd.Join(c)) }
-                        "quick" -> if (room == null) { val m = Rooms.openQuick() ?: Rooms.create(quick = true); room = m; Rooms.seat(c.identity.uid, m); m.inbox.send(Cmd.Join(c)) }
+                        "create" -> if (room == null) { val m = Rooms.create(quick = false, mode = cleanMode(msg.mode)); room = m; Rooms.seat(c.identity.uid, m); m.inbox.send(Cmd.Join(c)) }
+                        "quick" -> if (room == null) { val m = Rooms.openQuick(cleanMode(msg.mode)) ?: Rooms.create(quick = true, mode = cleanMode(msg.mode)); room = m; Rooms.seat(c.identity.uid, m); m.inbox.send(Cmd.Join(c)) }
                         "join" -> if (room == null) {
                             val m = msg.code?.let { Rooms.find(it) }
                             if (m == null) c.send(S2C("error", msg = "No room with that code"))
@@ -104,3 +104,6 @@ fun Application.module() {
         }
     }
 }
+
+/** Only the three known modes are accepted; anything else plays Classic. */
+fun cleanMode(m: String?): String = if (m == "joker" || m == "time") m else "classic"

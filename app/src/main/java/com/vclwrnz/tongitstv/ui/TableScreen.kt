@@ -265,7 +265,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
                 active = menuPage == 2 && !settingsOpen && !profileOpen && !onlineOpen, enter = homeV, settingsOpen = settingsOpen,
                 onPick = { kind ->
                     if (kind == "join") askRoomCode(ctx) { code -> Online.begin(ctx, "join", code); onlineOpen = true }
-                    else { Online.begin(ctx, kind, null); onlineOpen = true }
+                    else askOnlineMode(ctx) { mode -> Online.begin(ctx, kind, null, mode); onlineOpen = true }
                 },
             )
             if (showSelection) BetSelection(
@@ -1196,7 +1196,8 @@ private fun TrialClock(vm: TableViewModel) {
     val frac = (left / s.clockTotal).coerceIn(0f, 1f)
     val fill = when { frozen -> Color(0xFF7FD3FF); urgent -> Color(0xFFE5484D); else -> Gold }
     val level = minOf(s.streak, TRIAL_MAX_STREAK)
-    val info = (if (level > 0) "HOT STREAK ${s.streak}  x1.$level" else "STREAK 0") + "     FREEZE x${s.freezes}" + (if (s.hintsVisible) "  (key 9)" else "")
+    val info = if (s.online) "ONLINE TIME TRIAL  ·  at 0 the game plays for you"
+        else (if (level > 0) "HOT STREAK ${s.streak}  x1.$level" else "STREAK 0") + "     FREEZE x${s.freezes}" + (if (s.hintsVisible) "  (key 9)" else "")
     val track = RoundedCornerShape(8.dp)
     Box(Modifier.fillMaxSize().zIndex(150f)) {
         Txt(String.format(java.util.Locale.US, "%.1f", left), 40f, if (urgent) Color(0xFFFF6B6B) else Cream, FontWeight.Black, modifier = at(700f, 934f, 160f))

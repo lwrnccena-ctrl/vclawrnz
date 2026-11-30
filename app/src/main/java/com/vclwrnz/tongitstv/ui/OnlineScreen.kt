@@ -68,6 +68,7 @@ internal fun OnlineScreen(open: Boolean, link: OnlineLink?, onStart: () -> Unit,
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
         Txt("ONLINE", 72f, Gold, FontWeight.Black, serif = true, spacing = 10f, center = true, modifier = at(0f, 90f, 1920f))
+        Txt(onlineModeTitle(link?.mode), 34f, OnlineSoft, FontWeight.Bold, spacing = 6f, center = true, modifier = at(0f, 178f, 1920f))
         Txt(link?.error ?: link?.status ?: "", 40f, if (link?.error != null) Color(0xFFF09595) else Cream, FontWeight.Medium, center = true, modifier = at(0f, 230f, 1920f))
         if (code != null) {
             Txt("ROOM CODE  ·  share it with friends", 28f, OnlineSoft, FontWeight.Medium, center = true, modifier = at(0f, 330f, 1920f))
@@ -97,3 +98,17 @@ private fun OnlineButton(text: String, modifier: Modifier, requester: FocusReque
     ) { Txt(text, 36f, Color(0xFF1B1B1B), FontWeight.Black, center = true) }
 }
 private val OnlineSoft = androidx.compose.ui.graphics.Color(0xFFE8D9B0)
+
+internal fun onlineModeTitle(m: String?): String = when (m) { "joker" -> "JOKER SAGA"; "time" -> "TIME TRIAL"; else -> "CLASSIC" }
+
+/** Asks which mode to play online (Quick match and Create room). */
+internal fun askOnlineMode(ctx: Context, onMode: (String) -> Unit) {
+    val modes = listOf("classic", "joker", "time")
+    val labels = arrayOf("Classic", "Joker Saga  (2 wild jokers)", "Time Trial  (15 second turns)")
+    val dialog = AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        .setTitle("Online mode")
+        .setItems(labels) { _, which -> onMode(modes[which]) }
+        .setNegativeButton("Cancel", null)
+        .create()
+    dialog.show()
+}

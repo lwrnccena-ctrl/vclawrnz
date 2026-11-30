@@ -13,6 +13,7 @@ import com.vclwrnz.tongitstv.game.Suit
 import com.vclwrnz.tongitstv.game.TableUi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -44,6 +45,9 @@ internal class OnlineSession(
     private var lastTaken: Card? = null
     private var cur = 0
     private var actId = 0
+    private var clockJob: Job? = null
+    private var clockMine = false        // the server says it is your turn
+    private var clockEnd = 0L            // when your turn runs out, on THIS phone's clock
 
     private val you get() = link.you
     private fun uiSeat(server: Int) = ((server - you) % 3 + 3) % 3
@@ -56,10 +60,31 @@ internal class OnlineSession(
         for (p in players) { p.hand.clear(); p.melds.clear(); p.burned = false }
         lastTaken = null
         pump = scope.launch { for (m in link.inbox) handle(m) }
+        clockJob?.cancel()
+        if (link.mode == "time") clockJob = scope.launch { while (true) { delay(100); tickClock() } }
+    }
+
+    /** Time Trial: the server's turn clock, shown as the table's clock (it plays for you at 0). */
+    private fun syncClock(m: JSONObject) {
+        if (link.mode != "time") return
+        val v = m.optJSONObject("view") ?: return
+        val left = v.optLong("leftMs", 0L)
+        val mine = left > 0 && v.optInt("current", -1) == you
+        if (mine && !clockMine) { state.clockTotal = left / 1000f; state.clockFrozen = 0f }
+        clockMine = mine
+        clockEnd = System.currentTimeMillis() + left
+        if (mine) state.clockTotal = maxOf(state.clockTotal, left / 1000f)
+    }
+
+    private fun tickClock() {
+        val s = state
+        val show = clockMine && s.turn == s.human && s.revealed && !s.dealingNow && s.result == null && s.challenge == null
+        if (show) { s.clockLeft = maxOf(0f, (clockEnd - System.currentTimeMillis()) / 1000f); s.clockOn = true } else s.clockOn = false
     }
 
     override fun stop() {
         pump?.cancel()
+        clockJob?.cancel(); state.clockOn = false
         link.close()
         if (Online.link === link) Online.link = null
     }
@@ -97,6 +122,7 @@ internal class OnlineSession(
                 } finally {
                     if (resume) { state.fastForward = false; SoundFx.enabled = sound }
                 }
+                syncClock(m)
             }
             "reconnecting" -> onProblem("Connection lost. Reconnecting...", false)
             "reconnected" -> onProblem("Back online", false)

@@ -39,6 +39,7 @@ class Match(
     val code: String,
     private val quick: Boolean,
     private val scope: CoroutineScope,
+    val mode: String = "classic",          // "classic", "joker" (2 wild jokers) or "time" (short turns)
     private val onEnd: (Match) -> Unit,
 ) {
     class Seat(val name: String, val uid: String?, var conn: Conn?, val bot: Boolean, val pic: String? = null) {
@@ -125,14 +126,14 @@ class Match(
         if (back >= 0) {                       // coming back to a seat (reconnect)
             seats[back]!!.conn = conn
             seats[back]!!.misses = 0
-            conn.send(S2C("hello", you = back, resume = true, code = code))
-            if (started) conn.send(S2C("start", events = roundLog.map { dto(it, viewer = back) }, view = view(back), pics = seats.map { it?.pic }, resume = true)) else sendLobby()
+            conn.send(S2C("hello", you = back, resume = true, code = code, mode = mode))
+            if (started) conn.send(S2C("start", events = roundLog.map { dto(it, viewer = back) }, view = view(back), pics = seats.map { it?.pic }, resume = true, mode = mode)) else sendLobby()
             return
         }
         val free = seats.indexOfFirst { it == null }
         if (started || free < 0) { conn.send(S2C("error", msg = "That match is full or already started")); return }
         seats[free] = Seat(conn.identity.name, uid, conn, bot = false, pic = conn.identity.pic)
-        conn.send(S2C("hello", you = free, resume = false, code = code))
+        conn.send(S2C("hello", you = free, resume = false, code = code, mode = mode))
         if (quick && fillAt == Long.MAX_VALUE) fillAt = System.currentTimeMillis() + QUICK_FILL_MS
         if (seats.all { it != null }) startGame() else sendLobby()
     }
@@ -145,7 +146,7 @@ class Match(
 
     private suspend fun sendLobby() {
         val list = seats.map { s -> if (s == null) SeatDto("(empty)", bot = false, here = false) else SeatDto(s.name, s.bot, s.conn != null) }
-        for (s in seats) s?.conn?.send(S2C("lobby", code = code, seats = list, you = seats.indexOf(s)))
+        for (s in seats) s?.conn?.send(S2C("lobby", code = code, seats = list, you = seats.indexOf(s), mode = mode))
     }
 
     // ---------------------------------------------------------------- game
@@ -181,7 +182,7 @@ class Match(
         val botNames = ArrayDeque(listOf("Mang Tonyo", "Aling Rosa", "Kuya Ben", "Ate Lyn", "Lolo Cardo").shuffled())
         for (i in 0 until 3) if (seats[i] == null) seats[i] = Seat(botNames.removeFirst(), null, null, bot = true)
         val players = seats.map { PlayerState(it!!.name, isHuman = !it.bot) }
-        val e = TongitsEngine(players, SecureRandom().asKotlinRandom(), jokers = false)   // house rules: the server's, not the phone's
+        val e = TongitsEngine(players, SecureRandom().asKotlinRandom(), jokers = mode == "joker")   // house rules: the server's, not the phone's
         engine = e
         memory.reset()
         e.listener = { captured.add(it); roundLog.add(it); memory.observe(it) }
@@ -209,9 +210,9 @@ class Match(
         val s = seats[e.current]!!
         val now = System.currentTimeMillis()
         deadline = when {
-            s.bot -> now + THINK_MS
+            s.bot -> now + (if (mode == "time") TRIAL_THINK_MS else THINK_MS)
             s.away -> now + AWAY_MS
-            else -> now + TURN_MS
+            else -> now + (if (mode == "time") TRIAL_TURN_MS else TURN_MS)
         }
     }
 
@@ -304,7 +305,7 @@ class Match(
             return
         }
         scheduleTurn()
-        if (e.current == turnBefore && !seats[e.current]!!.bot) deadline = maxOf(deadline, System.currentTimeMillis() + SAME_TURN_MS)
+        if (e.current == turnBefore && !seats[e.current]!!.bot) deadline = maxOf(deadline, System.currentTimeMillis() + (if (mode == "time") TRIAL_SAME_MS else SAME_TURN_MS))
         broadcast("events")
     }
 
@@ -315,7 +316,7 @@ class Match(
         captured.clear()
         for (i in 0 until 3) {
             val c = seats[i]?.conn ?: continue
-            c.send(S2C(type, events = evs.map { dto(it, viewer = i) }, view = view(i), pics = if (type == "start") seats.map { it?.pic } else null))
+            c.send(S2C(type, events = evs.map { dto(it, viewer = i) }, view = view(i), pics = if (type == "start") seats.map { it?.pic } else null, mode = if (type == "start") mode else null))
         }
     }
 
@@ -345,10 +346,14 @@ class Match(
             phase = e.phase.name,
             burned = e.players.map { it.burned },
             deadline = if (deadline == Long.MAX_VALUE) 0L else deadline,
+            leftMs = if (deadline == Long.MAX_VALUE) 0L else maxOf(0L, deadline - System.currentTimeMillis()),
         )
     }
 
     companion object {
+        const val TRIAL_THINK_MS = 400L    // Time Trial: bots move faster
+        const val TRIAL_TURN_MS = 15_000L  // Time Trial: a human's time for a whole turn
+        const val TRIAL_SAME_MS = 6_000L   // Time Trial: at least this much left after each move within a turn
         const val THINK_MS = 800L          // a bot's pause before each move
         const val TURN_MS = 30_000L        // a human's time for a whole turn
         const val SAME_TURN_MS = 12_000L   // at least this much time left after each move within a turn

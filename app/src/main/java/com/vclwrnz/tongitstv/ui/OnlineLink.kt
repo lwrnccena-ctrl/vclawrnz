@@ -24,9 +24,9 @@ class SeatInfo(val name: String, val bot: Boolean, val here: Boolean)
 /** The one online connection you have open (phone and TV alike). Everything the lobby screen shows is state here. */
 object Online {
     var link by mutableStateOf<OnlineLink?>(null)
-    fun begin(ctx: Context, kind: String, code: String?) {
+    fun begin(ctx: Context, kind: String, code: String?, mode: String = "classic") {
         link?.close()
-        link = OnlineLink(ctx.applicationContext).also { it.open(kind, code) }
+        link = OnlineLink(ctx.applicationContext).also { it.open(kind, code, mode) }
     }
     fun cancel() { link?.close(); link = null }
 }
@@ -49,6 +49,8 @@ class OnlineLink(ctx: Context) {
     var started by mutableStateOf(false)
     /** Player names in the SERVER's seat order, known once the first deal arrives. */
     @Volatile var names: List<String> = emptyList()
+    /** "classic", "joker" or "time": what you asked for when creating; for a joined room the server tells us. */
+    @Volatile var mode: String = "classic"
     /** Profile pictures in the SERVER's seat order (null = none), known with the first deal. */
     @Volatile var pics: List<ImageBitmap?> = emptyList()
     val inbox = Channel<JSONObject>(Channel.UNLIMITED)
@@ -74,10 +76,11 @@ class OnlineLink(ctx: Context) {
     }
 
     /** kind: "quick", "create" or "join" (with the room code). */
-    fun open(kind: String, roomCode: String?) {
+    fun open(kind: String, roomCode: String?, wantMode: String = "classic") {
+        mode = wantMode
         val url = BuildConfig.SERVER_URL
         if (url.contains("YOUR-SERVER")) { error = "The online server isn't set up yet (see server/README.md)"; return }
-        first = JSONObject().put("t", kind).also { if (roomCode != null) it.put("code", roomCode.trim().uppercase()) }
+        first = JSONObject().put("t", kind).put("mode", wantMode).also { if (roomCode != null) it.put("code", roomCode.trim().uppercase()) }
         request = try { Request.Builder().url(url).build() } catch (e: Exception) { error = "The server address is wrong"; return }
         status = "Connecting..."
         connect()
@@ -124,6 +127,7 @@ class OnlineLink(ctx: Context) {
 
     private fun handle(text: String) {
         val o = try { JSONObject(text) } catch (e: Exception) { return }
+        o.optString("mode", "").takeIf { it.isNotEmpty() }?.let { mode = it }
         when (o.optString("t")) {
             "hello" -> {
                 if (o.has("you")) {

@@ -754,13 +754,13 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         state.chips = balance()
         state.coverStake = 0
         state.stake = 0
-        mode = GameMode.CLASSIC
+        mode = when (link.mode) { "joker" -> GameMode.JOKER_SAGA; "time" -> GameMode.TIME_TRIAL; else -> GameMode.CLASSIC }
         controller = OnlineSession(
             link, state, players, TongitsTableUi(state, ::settle, { false }), viewModelScope,
             onProblem = { msg, fatal -> flash(msg); if (fatal) exitToMenu() },
         )
         state.streak = 0
-        state.deckSize = 52
+        state.deckSize = if (mode == GameMode.JOKER_SAGA) 54 else 52
         val looks = ROSTER.shuffled()
         val oppPics = link.opponentPics()
         val opp = link.opponentNames().mapIndexed { i, n -> val l = looks[i % looks.size]; Persona(n, l.bg, l.skin, l.hair, l.shirt, l.style, l.beard, l.glasses, l.family, oppPics.getOrNull(i)) }
@@ -906,7 +906,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (state.chips < 0) state.chips = 0
         for (p in 1..2) if (state.oppChips[p] < 0) state.oppChips[p] = 0
-        if (mode == GameMode.TIME_TRIAL) trialSettle(youWon)
+        if (mode == GameMode.TIME_TRIAL && !state.online) trialSettle(youWon)
         // Burned (no meld when the deck ran out): each one pays the round winner BURN_RATIO x the stake, up to what they hold.
         for (p in r.burned) {
             val pay = minOf(state.stake * BURN_RATIO, if (p == state.human) state.chips else state.oppChips[p])
@@ -1119,7 +1119,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     /** Key 9 (or a tap on the clock): stops your clock for TRIAL_FREEZE_SECONDS. TRIAL_FREEZES per round. */
     fun freeze() {
         val s = state
-        if (mode != GameMode.TIME_TRIAL || !s.clockOn || s.result != null) return
+        if (mode != GameMode.TIME_TRIAL || state.online || !s.clockOn || s.result != null) return
         if (s.clockFrozen > 0f) return
         if (s.freezes <= 0) { flash("No freezes left this round"); return }
         s.freezes--; s.clockFrozen = TRIAL_FREEZE_SECONDS

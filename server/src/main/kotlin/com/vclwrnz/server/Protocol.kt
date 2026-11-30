@@ -33,6 +33,7 @@ data class C2S(
     val name: String? = null,
     val pic: String? = null,          // hello: small profile picture, base64 JPEG
     val code: String? = null,
+    val mode: String? = null,         // create / quick: "classic", "joker" or "time"
     val id: String? = null,
     val a: ActionDto? = null,
     val yes: Boolean? = null,
@@ -79,6 +80,7 @@ data class ViewDto(
     val phase: String,
     val burned: List<Boolean>,
     val deadline: Long,                   // epoch ms by which the current player must act
+    val leftMs: Long = 0,                 // the same, as time left from now (clocks on phones differ)
 )
 
 @Serializable
@@ -94,6 +96,7 @@ data class S2C(
     val deadline: Long? = null,
     val result: ResultDto? = null,
     val msg: String? = null,
+    val mode: String? = null,          // the room's mode: "classic", "joker" or "time"
     val pics: List<String?>? = null,   // start: every seat's picture (null = none), in seat order
 )
 
