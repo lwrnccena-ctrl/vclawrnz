@@ -1,6 +1,5 @@
 package com.vclwrnz.tongitstv.ui
 
-private val OnlineSoft = androidx.compose.ui.graphics.Color(0xFFE8D9B0)
 
 import android.app.AlertDialog
 import android.content.Context
