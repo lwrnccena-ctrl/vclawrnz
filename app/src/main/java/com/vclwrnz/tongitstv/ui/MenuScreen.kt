@@ -424,10 +424,13 @@ private fun betMoney(n: Int): String = String.format(java.util.Locale.US, "%,d",
 @Composable
 private fun PageTile(
     x: Float, y: Float, title: String, tagline: String, lines: List<String>, scale: Float,
-    clock: State<Float>, focusRequester: FocusRequester?, onPick: () -> Unit, art: @Composable () -> Unit,
+    clock: State<Float>, focusRequester: FocusRequester?, onPick: () -> Unit, tileName: String = "", art: @Composable () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val lift = animateFloatAsState(if (focused) 1f else 0f, tween(180, easing = FastOutSlowInEasing), label = "pageLift")
+    // The whole tile is a picture (assets/tiles/<tileName>.png and <tileName>_f.png for the focused look), like the mode cards.
+    val tPic = if (tileName.isNotEmpty()) rememberTileArt(tileName) else null
+    val tPicF = if (tileName.isNotEmpty()) rememberTileArt(tileName + "_f") else null
     val shape = RoundedCornerShape(22.dp)
     Box(
         at(x, y, 680f, 520f).graphicsLayer {
@@ -441,6 +444,21 @@ private fun PageTile(
             at(-14f, -14f, 708f, 548f).graphicsLayer { alpha = lift.value * (0.14f + 0.20f * (0.5f + 0.5f * wave(clock.value, 4, 0f))) }
                 .clip(RoundedCornerShape(34.dp)).background(Gold)
         )
+        if (tPic != null && tPicF != null) {
+            androidx.compose.foundation.Image(
+                if (focused) tPicF else tPic, null, at(0f, 0f, 700f, 560f),
+                contentScale = androidx.compose.ui.layout.ContentScale.FillBounds, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+            )
+            Box(at(0f, 20f, 680f, 200f)) { art() }   // the floating cards
+            Box(   // the tile's touch and focus area; everything you see is in the pictures
+                Modifier.size(680.dp, 520.dp).clip(shape)
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .onFocusChanged { focused = it.isFocused }
+                    .clickable { SoundFx.click(); onPick() },
+            )
+            return@Box
+        }
+        // Fallback (a picture is missing): the tile drawn by code.
         Box(at(14f, 34f, 680f, 520f).graphicsLayer { alpha = 0.45f - 0.15f * lift.value }.clip(shape).background(Color.Black))
         Box(at(0f, 16f, 680f, 520f).clip(shape).background(if (focused) MenuGoldDk else MenuGoldDk2))
         Box(
@@ -494,7 +512,7 @@ internal fun HomePicker(
         ScatterCard(clock, 1745f, 290f, 13f, 2, 0.50f, Card(Rank.NINE, Suit.HEARTS))
         ScatterCard(clock, 1735f, 760f, 9f, 2, 0.25f, Card(Rank.TEN, Suit.SPADES))
         PageTile(
-            x = 260f, y = 345f, title = "PLAY OFFLINE", tagline = "AGAINST THE COMPUTER", scale = 0.95f,
+            x = 260f, y = 345f, title = "PLAY OFFLINE", tileName = "tile_offline", tagline = "AGAINST THE COMPUTER", scale = 0.95f,
             lines = listOf("Classic, Joker Saga or Time Trial", "Pick your bet and your opponents"),
             clock = clock, focusRequester = offlineFocus, onPick = onOffline,
         ) {
@@ -507,7 +525,7 @@ internal fun HomePicker(
             }
         }
         PageTile(
-            x = 980f, y = 345f, title = "PLAY ONLINE", tagline = "WITH REAL PLAYERS", scale = 0.95f,
+            x = 980f, y = 345f, title = "PLAY ONLINE", tileName = "tile_online", tagline = "WITH REAL PLAYERS", scale = 0.95f,
             lines = listOf("Quick match, or play with friends", "Share a 4-letter room code"),
             clock = clock, focusRequester = onlineFocus, onPick = onOnline,
         ) {
@@ -563,7 +581,7 @@ internal fun OnlinePicker(active: Boolean, enter: () -> Float, settingsOpen: Boo
         ScatterCard(clock, 1735f, 760f, 9f, 2, 0.25f, Card(Rank.TEN, Suit.SPADES))
         if (pending == null) {
         PageTile(
-            x = 16f, y = 345f, title = "QUICK MATCH", tagline = "JUMP STRAIGHT IN", scale = 0.8f,
+            x = 16f, y = 345f, title = "QUICK MATCH", tileName = "tile_quick", tagline = "JUMP STRAIGHT IN", scale = 0.8f,
             lines = listOf("Bots fill empty seats after 10 sec"),
             clock = clock, focusRequester = quickFocus, onPick = { pending = "quick" },
         ) {
@@ -576,7 +594,7 @@ internal fun OnlinePicker(active: Boolean, enter: () -> Float, settingsOpen: Boo
             }
         }
         PageTile(
-            x = 620f, y = 345f, title = "CREATE ROOM", tagline = "PLAY WITH FRIENDS", scale = 0.8f,
+            x = 620f, y = 345f, title = "CREATE ROOM", tileName = "tile_create", tagline = "PLAY WITH FRIENDS", scale = 0.8f,
             lines = listOf("Share the 4-letter room code"),
             clock = clock, focusRequester = null, onPick = { pending = "create" },
         ) {
@@ -589,7 +607,7 @@ internal fun OnlinePicker(active: Boolean, enter: () -> Float, settingsOpen: Boo
             }
         }
         PageTile(
-            x = 1224f, y = 345f, title = "JOIN ROOM", tagline = "ENTER A FRIEND'S CODE", scale = 0.8f,
+            x = 1224f, y = 345f, title = "JOIN ROOM", tileName = "tile_join", tagline = "ENTER A FRIEND'S CODE", scale = 0.8f,
             lines = listOf("Type the 4 letters they share"),
             clock = clock, focusRequester = null, onPick = { onPick("join", "classic") },
         ) {
