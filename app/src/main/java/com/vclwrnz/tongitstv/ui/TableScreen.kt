@@ -263,9 +263,9 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
             )
             if (atMenu && showSub && menuSub == 2) OnlinePicker(
                 active = menuPage == 2 && !settingsOpen && !profileOpen && !onlineOpen, enter = homeV, settingsOpen = settingsOpen,
-                onPick = { kind ->
+                onPick = { kind, mode ->
                     if (kind == "join") askRoomCode(ctx) { code -> Online.begin(ctx, "join", code); onlineOpen = true }
-                    else askOnlineMode(ctx) { mode -> Online.begin(ctx, kind, null, mode); onlineOpen = true }
+                    else { Online.begin(ctx, kind, null, mode); onlineOpen = true }
                 },
             )
             if (showSelection) BetSelection(

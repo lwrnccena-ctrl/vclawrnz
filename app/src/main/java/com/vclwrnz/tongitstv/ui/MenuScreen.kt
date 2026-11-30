@@ -532,15 +532,28 @@ internal fun HomePicker(
 
 /** The page after PLAY ONLINE: quick match, create a room, or join one with its code. Slides in from the right as [enter] goes 0 -> 1. */
 @Composable
-internal fun OnlinePicker(active: Boolean, enter: () -> Float, settingsOpen: Boolean, onPick: (String) -> Unit) {
+internal fun OnlinePicker(active: Boolean, enter: () -> Float, settingsOpen: Boolean, onPick: (String, String) -> Unit) {
     val density = LocalDensity.current.density
     val quickFocus = remember { FocusRequester() }
+    val modeFocus = remember { FocusRequester() }
+    // Quick match / Create room first ask which mode: [pending] holds "quick" or "create" while the three mode cards are showing.
+    var pending by remember { mutableStateOf<String?>(null) }
+    fun pickMode(m: GameMode) {
+        val kind = pending ?: return
+        pending = null
+        onPick(kind, when (m) { GameMode.JOKER_SAGA -> "joker"; GameMode.TIME_TRIAL -> "time"; else -> "classic" })
+    }
+    BackHandler(enabled = active && pending != null) { pending = null }
+    LaunchedEffect(active) { if (!active) pending = null }
     val hintAlpha by animateFloatAsState(if (settingsOpen) 0f else 1f, tween(200), label = "onlineHint")
     val clock: State<Float> = rememberInfiniteTransition(label = "onlinePage").animateFloat(
         0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing)), label = "onlineClock",
     )
-    LaunchedEffect(active) {
-        if (active) repeat(10) { try { quickFocus.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) } }
+    LaunchedEffect(active, pending) {
+        if (active) {
+            val target = if (pending == null) quickFocus else modeFocus
+            repeat(10) { try { target.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) } }
+        }
     }
     Box(Modifier.fillMaxSize().focusProperties { canFocus = active }) {
       Box(Modifier.fillMaxSize().graphicsLayer { translationX = (1f - enter()) * SLIDE_DIST * density }) {
@@ -548,10 +561,11 @@ internal fun OnlinePicker(active: Boolean, enter: () -> Float, settingsOpen: Boo
         ScatterCard(clock, 45f, 755f, -8f, 2, 0.70f, Card(Rank.ACE, Suit.HEARTS))
         ScatterCard(clock, 1745f, 290f, 13f, 2, 0.50f, Card(Rank.NINE, Suit.HEARTS))
         ScatterCard(clock, 1735f, 760f, 9f, 2, 0.25f, Card(Rank.TEN, Suit.SPADES))
+        if (pending == null) {
         PageTile(
             x = 16f, y = 345f, title = "QUICK MATCH", tagline = "JUMP STRAIGHT IN", scale = 0.8f,
             lines = listOf("Bots fill empty seats after 10 sec"),
-            clock = clock, focusRequester = quickFocus, onPick = { onPick("quick") },
+            clock = clock, focusRequester = quickFocus, onPick = { pending = "quick" },
         ) {
             val duo = listOf(Card(Rank.ACE, Suit.SPADES), Card(Rank.KING, Suit.HEARTS))
             duo.forEachIndexed { i, c ->
@@ -564,7 +578,7 @@ internal fun OnlinePicker(active: Boolean, enter: () -> Float, settingsOpen: Boo
         PageTile(
             x = 620f, y = 345f, title = "CREATE ROOM", tagline = "PLAY WITH FRIENDS", scale = 0.8f,
             lines = listOf("Share the 4-letter room code"),
-            clock = clock, focusRequester = null, onPick = { onPick("create") },
+            clock = clock, focusRequester = null, onPick = { pending = "create" },
         ) {
             val duo = listOf(Card(Rank.QUEEN, Suit.CLUBS), Card(Rank.JACK, Suit.DIAMONDS))
             duo.forEachIndexed { i, c ->
@@ -577,7 +591,7 @@ internal fun OnlinePicker(active: Boolean, enter: () -> Float, settingsOpen: Boo
         PageTile(
             x = 1224f, y = 345f, title = "JOIN ROOM", tagline = "ENTER A FRIEND'S CODE", scale = 0.8f,
             lines = listOf("Type the 4 letters they share"),
-            clock = clock, focusRequester = null, onPick = { onPick("join") },
+            clock = clock, focusRequester = null, onPick = { onPick("join", "classic") },
         ) {
             val duo = listOf(Card(Rank.TEN, Suit.HEARTS), Card(Rank.NINE, Suit.SPADES))
             duo.forEachIndexed { i, c ->
@@ -586,11 +600,55 @@ internal fun OnlinePicker(active: Boolean, enter: () -> Float, settingsOpen: Boo
                     modifier = Modifier.offset((260 + i * 105).dp, (22 + (if (i == 0) 6 else -6)).dp), card = c,
                 )
             }
+        } else {
+        // ONLINE MODE PICK: the same three cards as the offline Choose Mode page
+        ModeCard(
+            x = 16f, y = 345f, mode = GameMode.CLASSIC, scale = 0.8f,
+            tagline = "THE TRADITIONAL GAME",
+            lines = listOf("52 cards, no jokers", "Sets and runs, sapaw, fight, Tongits"),
+            clock = clock, focusRequester = modeFocus, onPick = { pickMode(it) },
+        ) {
+            val fan = listOf(Card(Rank.ACE, Suit.SPADES), Card(Rank.KING, Suit.HEARTS), Card(Rank.QUEEN, Suit.CLUBS))
+            fan.forEachIndexed { i, c ->
+                FloatCard(
+                    clock, cycles = 5, phase = i * 0.33f, baseRot = (i - 1) * 9f, sway = 3f, bob = 10f,
+                    modifier = Modifier.offset((225 + i * 70).dp, (22 + (if (i == 1) -8 else 4)).dp), card = c,
+                )
+            }
+        }
+        ModeCard(
+            x = 620f, y = 345f, mode = GameMode.JOKER_SAGA, scale = 0.8f,
+            tagline = "TWO JOKERS JOIN THE DECK",
+            lines = listOf("54 cards: 2 jokers", "Jokers are wild in your hand, never dropped"),
+            clock = clock, focusRequester = null, onPick = { pickMode(it) },
+        ) {
+            val jokers = listOf(Card(Rank.JOKER, Suit.SPADES), Card(Rank.JOKER, Suit.HEARTS))
+            jokers.forEachIndexed { i, c ->
+                FloatCard(
+                    clock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -8f else 8f, sway = if (i == 0) 3f else -3f, bob = 12f,
+                    modifier = Modifier.offset((240 + i * 100).dp, (22 + (if (i == 0) 4 else -8)).dp), card = c,
+                )
+            }
+        }
+        ModeCard(
+            x = 1224f, y = 345f, mode = GameMode.TIME_TRIAL, scale = 0.8f,
+            tagline = "BEAT THE CLOCK",
+            lines = listOf("15 sec a turn, the clock shrinks"),
+            clock = clock, focusRequester = null, onPick = { pickMode(it) },
+        ) {
+            val duo = listOf(Card(Rank.ACE, Suit.SPADES), Card(Rank.KING, Suit.HEARTS))
+            duo.forEachIndexed { i, c ->
+                FloatCard(
+                    clock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -7f else 9f, sway = if (i == 0) 3f else -3f, bob = 10f,
+                    modifier = Modifier.offset((345 + i * 105).dp, (22 + (if (i == 0) 6 else -6)).dp), card = c,
+                )
+            }
+        }
         }
       }
       Box(Modifier.fillMaxSize().graphicsLayer { alpha = enter() }) {
         Box(at(1000f, 1020f, 830f, 40f).graphicsLayer { alpha = hintAlpha }, contentAlignment = Alignment.CenterEnd) {
-            Txt("D-pad or swipe: choose  ·  OK: select  ·  Back: home", 24f, Cream, FontWeight.Medium)
+            Txt(if (pending == null) "D-pad or swipe: choose  ·  OK: select  ·  Back: home" else "D-pad or swipe: choose  ·  OK: play  ·  Back: online", 24f, Cream, FontWeight.Medium)
         }
       }
     }
