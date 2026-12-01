@@ -98,7 +98,17 @@ internal fun LoadingScreen(onDone: () -> Unit) {
         shown < 0.999f -> "Setting the table"
         else -> "Ready"
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF000000))) {
+    LoadingLook(shown, status, "${(shown * 100).toInt()}%", Modifier.fillMaxSize())
+}
+
+/**
+ * The opening screen's picture, shared with the CONNECTING screen so both look the same: pure black over the whole screen,
+ * the wordmark, a status line, a thin gold bar and the four aces. [shown] 0..1 fills the bar and lights the aces;
+ * [right] is the text at the right end of the status line (the percentage); [footer] is an optional hint under the aces.
+ */
+@Composable
+internal fun LoadingLook(shown: Float, status: String, right: String, modifier: Modifier = Modifier, footer: String? = null) {
+    BoxWithConstraints(modifier.background(Color(0xFF000000))) {
         val scale = minOf(maxWidth.value / 1920f, maxHeight.value / 1080f)
         Box(
             Modifier.align(Alignment.Center).requiredSize(1920.dp, 1080.dp)
@@ -108,13 +118,14 @@ internal fun LoadingScreen(onDone: () -> Unit) {
             Txt("CASINO", 30f, Color(0xFFE9E2D0), FontWeight.Medium, spacing = 18.6f, center = true, modifier = at(0f, 590f, 1920f).padding(start = 19.dp))
             Row(at(700f, 850f, 520f), horizontalArrangement = Arrangement.SpaceBetween) {
                 Txt(status, 24f, Color(0xFFA39A85), FontWeight.Normal)
-                Txt("${(shown * 100).toInt()}%", 24f, Color(0xFFA39A85), FontWeight.Normal)
+                Txt(right, 24f, Color(0xFFA39A85), FontWeight.Normal)
             }
             Box(at(700f, 892f, 520f, 4f).background(Color(0xFF26211A)))
-            Box(at(700f, 892f, 520f * shown, 4f).background(Gold))
+            Box(at(700f, 892f, 520f * shown.coerceIn(0f, 1f), 4f).background(Gold))
             Row(at(874f, 922f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 for (i in 0..3) LoadAce(i, shown >= AceThresholds[i])
             }
+            if (footer != null) Txt(footer, 26f, Color(0xFFA39A85), FontWeight.Medium, center = true, modifier = at(0f, 1000f, 1920f))
             Txt("v${BuildConfig.VERSION_NAME}", 20f, Color(0xFF8C8472), FontWeight.Normal, modifier = at(96f, 990f))
         }
     }

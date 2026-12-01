@@ -64,25 +64,24 @@ internal fun Notice(text: String, tick: Int) {
     }
 }
 
-/** PLAY ONLINE was pressed: shown while the game connects to its server (the online page opens as soon as it has answered). */
+/**
+ * PLAY ONLINE was pressed: a full-screen CONNECTING screen in the same look as the opening loading screen (solid black over the
+ * whole screen, wordmark, gold bar, four aces), shown while the game connects to its server. Back cancels.
+ */
 @Composable
 internal fun ConnectingOverlay(show: Boolean) {
     if (!show) return
     var dots by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(450); dots = (dots + 1) % 4 } }
-    val shape = RoundedCornerShape(36.dp)
-    Box(
-        Modifier.zIndex(750f).fillMaxSize().background(Color(0xAA000000)).pointerInput(Unit) { detectTapGestures { } },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier.clip(shape).frosted(shape, Color(0xF00B0409)).border(4.dp, Gold, shape).padding(horizontal = 56.dp, vertical = 28.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Txt("CONNECTING TO SERVER" + ".".repeat(dots), 48f, Gold, FontWeight.Black, spacing = 4f, center = true)
-                Txt("Back: cancel", 26f, Cream, FontWeight.Medium, center = true)
-            }
-        }
+    var shown by remember { mutableStateOf(0f) }
+    LaunchedEffect(Unit) {
+        // No real percentage while connecting, so the bar and the aces run round and round until the server answers.
+        var t = 0L
+        while (true) { shown = (t % 1800L) / 1800f; t += 16; delay(16) }
     }
+    LaunchedEffect(Unit) { while (true) { delay(450); dots = (dots + 1) % 4 } }
+    LoadingLook(
+        shown = shown, status = "Connecting to server" + ".".repeat(dots), right = "",
+        modifier = Modifier.zIndex(750f).fillMaxSize().pointerInput(Unit) { detectTapGestures { } },
+        footer = "Back: cancel",
+    )
 }

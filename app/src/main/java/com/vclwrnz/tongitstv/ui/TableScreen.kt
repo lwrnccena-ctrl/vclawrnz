@@ -320,7 +320,6 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
             Banner(s)
             ConnectionBar(onlineLink)
             Notice(noticeText, noticeTick)
-            ConnectingOverlay(connecting)
             TrialClock(vm)
             CoinToast(vm)
             for (b in s.chipFlights.toList()) key(b.id) { ChipFlight(s, b) }
@@ -334,6 +333,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
             DeckOverlay(s)
             CountingCardsOverlay(s)
         }
+        ConnectingOverlay(connecting)   // outside the scaled design box: covers the WHOLE screen, bars included
     }
 }
 
