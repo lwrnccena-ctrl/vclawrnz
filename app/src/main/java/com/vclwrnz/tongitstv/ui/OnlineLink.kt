@@ -26,8 +26,15 @@ class SeatInfo(val name: String, val bot: Boolean, val here: Boolean)
 /** The one online connection you have open (phone and TV alike). Everything the lobby screen shows is state here. */
 object Online {
     var link by mutableStateOf<OnlineLink?>(null)
-    fun begin(ctx: Context, kind: String, code: String?, mode: String = "classic") {
+    /** PLAY ONLINE was pressed: connect to the server right away (the room is asked for later with [begin]). */
+    fun prepare(ctx: Context) {
         link?.close()
+        link = OnlineLink(ctx.applicationContext).also { it.prepare() }
+    }
+    fun begin(ctx: Context, kind: String, code: String?, mode: String = "classic") {
+        val l = link
+        if (l != null && l.ready && !l.closed && l.error == null && !l.started) { l.ask(kind, code, mode); return }   // already connected
+        l?.close()
         link = OnlineLink(ctx.applicationContext).also { it.open(kind, code, mode) }
     }
     fun cancel() { link?.close(); link = null }
@@ -61,6 +68,9 @@ class OnlineLink(ctx: Context) {
     @Volatile var startBals: List<Int> = emptyList()
     val inbox = Channel<JSONObject>(Channel.UNLIMITED)
     @Volatile var closed = false
+    /** Connected to the server and signed in (the server has answered our hello). */
+    var ready by mutableStateOf(false)
+        private set
     /** True while the connection is down in a game and the link is trying to get back. */
     var reconnecting by mutableStateOf(false)
         private set
@@ -90,13 +100,32 @@ class OnlineLink(ctx: Context) {
         return "guest:$s"
     }
 
-    /** kind: "quick", "create" or "join" (with the room code). */
+    private fun roomRequest(kind: String, roomCode: String?, wantMode: String) =
+        JSONObject().put("t", kind).put("mode", wantMode).also { if (roomCode != null) it.put("code", roomCode.trim().uppercase()) }
+
+    /** Connects and signs in right now ([ready] turns true when the server has answered); the room is asked for later with [ask]. */
+    fun prepare() { dial() }
+
+    /** kind: "quick", "create" or "join" (with the room code). Connects first, then asks for the room. */
     fun open(kind: String, roomCode: String?, wantMode: String = "classic") {
         mode = wantMode
+        first = roomRequest(kind, roomCode, wantMode)
+        dial()
+    }
+
+    /** Already connected and signed in (after [prepare]): ask for the room now. */
+    fun ask(kind: String, roomCode: String?, wantMode: String = "classic") {
+        mode = wantMode
+        val r = roomRequest(kind, roomCode, wantMode)
+        first = r
+        status = "Joining..."
+        send(r)
+    }
+
+    private fun dial() {
         if (!Net.isOnline(app)) { error = "No internet connection"; return }
         val url = BuildConfig.SERVER_URL
         if (url.contains("YOUR-SERVER")) { error = "The online server isn't set up yet (see server/README.md)"; return }
-        first = JSONObject().put("t", kind).put("mode", wantMode).also { if (roomCode != null) it.put("code", roomCode.trim().uppercase()) }
         request = try { Request.Builder().url(url).build() } catch (e: Exception) { error = "The server address is wrong"; return }
         status = "Connecting..."
         connect()
@@ -167,6 +196,7 @@ class OnlineLink(ctx: Context) {
         if (closed) return
         closed = true
         reconnecting = false
+        ready = false
         Net.unlisten(netListener)
         main.removeCallbacksAndMessages(null)
         if (!started) error = msg else inbox.trySend(JSONObject().put("t", "lost").put("msg", msg))
@@ -187,7 +217,7 @@ class OnlineLink(ctx: Context) {
                     }
                 }
                 else if (started) lost("The game is no longer running")   // the server restarted: the room is gone
-                else first?.let { send(it) }     // connected and signed in: now ask for the room
+                else { ready = true; first?.let { send(it) } }     // connected and signed in: now ask for the room (if we already know it)
             }
             "lobby" -> {
                 you = o.optInt("you", you)

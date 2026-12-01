@@ -123,9 +123,12 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     var onlineOpen by remember { mutableStateOf(false) }    // the online waiting room
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val onlineLink = Online.link
-    var noNetTick by remember { mutableStateOf(0) }        // bumped to show the "no internet" notice
+    var connecting by remember { mutableStateOf(false) }   // PLAY ONLINE pressed: the game is connecting to its server
+    var noticeText by remember { mutableStateOf("") }
+    var noticeTick by remember { mutableStateOf(0) }
+    fun notice(t: String) { noticeText = t; noticeTick++ }
     // Online play only opens when a connection is detected; otherwise the notice shows and nothing opens.
-    fun needNet(go: () -> Unit) { if (Net.isOnline(ctx)) go() else noNetTick++ }
+    fun needNet(go: () -> Unit) { if (Net.isOnline(ctx)) go() else notice("NO INTERNET CONNECTION  ·  connect to Wi-Fi or ethernet to play online") }
     // The server has dealt: open the table.
     LaunchedEffect(onlineLink?.started) {
         if (onlineLink != null && onlineLink.started && vm.mode == null) { vm.startOnline(onlineLink); onlineOpen = false }
@@ -144,7 +147,26 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     LaunchedEffect(menuPage) { homeSlide.animateTo(if (menuPage == 0) 0f else 1f, tween(480, easing = FastOutSlowInEasing)) }
     // The connection went away while the online page is showing: back to the home page.
     LaunchedEffect(Net.online) {
-        if (!Net.online) { delay(1500); if (!Net.online && menuPage == 2 && atMenu && !onlineOpen) { menuPage = 0; noNetTick++ } }
+        if (!Net.online) {
+            delay(1500)
+            if (!Net.online && menuPage == 2 && atMenu && !onlineOpen) { Online.cancel(); menuPage = 0; notice("NO INTERNET CONNECTION  ·  connect to Wi-Fi or ethernet to play online") }
+        }
+    }
+    // PLAY ONLINE: connect to the game server first; the online page opens only once the server has answered.
+    LaunchedEffect(connecting) {
+        if (!connecting) return@LaunchedEffect
+        var waited = 0
+        while (connecting) {
+            val l = Online.link
+            if (l != null && l.ready && waited >= 1200) { connecting = false; homeFocus = 1; menuSub = 2; menuPage = 2; return@LaunchedEffect }
+            if (l == null || l.error != null || waited >= 15000) {
+                val why = l?.error ?: "Can't reach the server"
+                Online.cancel(); connecting = false
+                notice(why.uppercase() + "  ·  try again in a moment")
+                return@LaunchedEffect
+            }
+            delay(100); waited += 100
+        }
     }
     val showHome by remember { derivedStateOf { homeSlide.value < 1f } }
     val showSub by remember { derivedStateOf { homeSlide.value > 0f } }
@@ -174,7 +196,8 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     BackHandler(enabled = s.showDeck) { s.showDeck = false }
     BackHandler(enabled = s.sapawChoice != null) { s.sapawChoice = null }
     BackHandler(enabled = s.meldChoice != null) { s.meldChoice = null }
-    BackHandler(enabled = atMenu && menuPage != 0 && !settingsOpen && !profileOpen && !onlineOpen) { menuPage = 0 }
+    BackHandler(enabled = atMenu && menuPage != 0 && !settingsOpen && !profileOpen && !onlineOpen) { if (menuPage == 2) Online.cancel(); menuPage = 0 }
+    BackHandler(enabled = connecting) { Online.cancel(); connecting = false }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF080506))) {
         val scale = minOf(maxWidth.value / 1920f, maxHeight.value / 1080f)
         Box(
@@ -258,7 +281,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
                 active = atMenu && menuPage == 0 && !settingsOpen && !profileOpen && !onlineOpen, slide = homeV, focus = homeFocus, settingsOpen = settingsOpen,
                 onSettings = { homeFocus = 3; settingsOpen = true },
                 onOffline = { homeFocus = 0; menuFocus = 0; menuSub = 1; menuPage = 1 },
-                onOnline = { needNet { homeFocus = 1; menuSub = 2; menuPage = 2 } },
+                onOnline = { if (!connecting) needNet { connecting = true; Online.prepare(ctx) } },
                 coins = vm.coins, onSwap = { vm.swapCoin() },
             )
             if (showMenu && showSub && menuSub == 1) ModePicker(
@@ -296,7 +319,8 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
             for (f in s.fx.toList()) key(f.id) { FxView(f, s) }
             Banner(s)
             ConnectionBar(onlineLink)
-            NoNetworkNotice(noNetTick)
+            Notice(noticeText, noticeTick)
+            ConnectingOverlay(connecting)
             TrialClock(vm)
             CoinToast(vm)
             for (b in s.chipFlights.toList()) key(b.id) { ChipFlight(s, b) }

@@ -1,6 +1,10 @@
 package com.vclwrnz.tongitstv.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -45,9 +49,9 @@ internal fun ConnectionBar(link: OnlineLink?) {
     }
 }
 
-/** A short notice at the bottom (about 3 s) each time [tick] goes up: online play was asked for with no internet. */
+/** A short notice at the bottom (about 3 s) each time [tick] goes up, e.g. no internet or the server can't be reached. */
 @Composable
-internal fun NoNetworkNotice(tick: Int) {
+internal fun Notice(text: String, tick: Int) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(tick) { if (tick > 0) { shown = true; delay(3200); shown = false } }
     if (!shown) return
@@ -56,6 +60,29 @@ internal fun NoNetworkNotice(tick: Int) {
         Box(
             Modifier.clip(shape).frosted(shape, Color(0xF0200608)).border(3.dp, Color(0xFFF09595), shape).padding(horizontal = 32.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center,
-        ) { Txt("NO INTERNET CONNECTION  ·  connect to Wi-Fi or ethernet to play online", 30f, Color(0xFFF09595), FontWeight.Black, center = true) }
+        ) { Txt(text, 30f, Color(0xFFF09595), FontWeight.Black, center = true) }
+    }
+}
+
+/** PLAY ONLINE was pressed: shown while the game connects to its server (the online page opens as soon as it has answered). */
+@Composable
+internal fun ConnectingOverlay(show: Boolean) {
+    if (!show) return
+    var dots by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { delay(450); dots = (dots + 1) % 4 } }
+    val shape = RoundedCornerShape(36.dp)
+    Box(
+        Modifier.zIndex(750f).fillMaxSize().background(Color(0xAA000000)).pointerInput(Unit) { detectTapGestures { } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.clip(shape).frosted(shape, Color(0xF00B0409)).border(4.dp, Gold, shape).padding(horizontal = 56.dp, vertical = 28.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Txt("CONNECTING TO SERVER" + ".".repeat(dots), 48f, Gold, FontWeight.Black, spacing = 4f, center = true)
+                Txt("Back: cancel", 26f, Cream, FontWeight.Medium, center = true)
+            }
+        }
     }
 }
