@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.vclwrnz.tongitstv.ui.Net.start(this)
+        com.vclwrnz.tongitstv.ui.Online.wake()   // wake the sleeping online server now, so PLAY ONLINE connects first time
         SoundFx.init(this)
         GameSettings.load(this)
         com.vclwrnz.tongitstv.game.Profile.load(this)

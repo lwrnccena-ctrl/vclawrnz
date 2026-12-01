@@ -38,6 +38,23 @@ object Online {
         link = OnlineLink(ctx.applicationContext).also { it.open(kind, code, mode) }
     }
     fun cancel() { link?.close(); link = null }
+
+    /**
+     * Wakes the server up in the background (call when the app opens). Free hosts like Render put the server to sleep after a
+     * while with no visitors, and the first request then takes up to a minute. Sending one plain request early means the server
+     * is already awake by the time PLAY ONLINE is pressed. Failures are ignored.
+     */
+    fun wake() {
+        val url = BuildConfig.SERVER_URL
+        if (url.contains("YOUR-SERVER")) return
+        val http = url.replaceFirst("wss://", "https://").replaceFirst("ws://", "http://").substringBeforeLast("/ws") + "/"
+        Thread {
+            try {
+                val c = OkHttpClient.Builder().callTimeout(90, TimeUnit.SECONDS).build()
+                c.newCall(Request.Builder().url(http).build()).execute().close()
+            } catch (_: Exception) { }
+        }.start()
+    }
 }
 
 /**
@@ -83,13 +100,14 @@ class OnlineLink(ctx: Context) {
     private var first: JSONObject? = null
     private var request: Request? = null
     private var gen = 0          // which socket we are listening to; callbacks of an older one are ignored
+    private var lobbyTries = 0      // quiet retries used so far while connecting from the lobby
     private var since = 0L           // when the connection was lost (elapsedRealtime)
     private val main = Handler(Looper.getMainLooper())
     private val netListener: (Boolean) -> Unit = { on -> onNet(on) }
     private val offlineCheck = Runnable { if (!closed && !reconnecting && !Net.online) dropped("No internet connection") }
     private val retry = Runnable { if (!closed) tryAgain() }
     init { Net.listen(netListener) }
-    private val http = OkHttpClient.Builder().pingInterval(15, TimeUnit.SECONDS).build()
+    private val http = OkHttpClient.Builder().pingInterval(15, TimeUnit.SECONDS).connectTimeout(20, TimeUnit.SECONDS).build()
 
     private fun token(): String {
         var s = prefs.getString("online_secret", null)
@@ -153,7 +171,16 @@ class OnlineLink(ctx: Context) {
         if (closed) return
         gen++                                           // whatever still arrives from the dead socket is ignored
         try { ws?.cancel() } catch (_: Exception) {}
-        if (!started) { lost(if (!Net.online) "No internet connection" else msg); return }
+        if (!started) {
+            // Still in the lobby: a sleeping server needs a few tries to wake up, so retry quietly before showing an error.
+            if (Net.online && lobbyTries < LOBBY_TRIES) {
+                lobbyTries++
+                status = if (lobbyTries == 1) "Connecting..." else "Waking up the server..."
+                later(if (lobbyTries == 1) 500L else 3000L)
+                return
+            }
+            lost(if (!Net.online) "No internet connection" else msg); return
+        }
         if (!reconnecting) {
             reconnecting = true
             since = SystemClock.elapsedRealtime()
@@ -217,7 +244,7 @@ class OnlineLink(ctx: Context) {
                     }
                 }
                 else if (started) lost("The game is no longer running")   // the server restarted: the room is gone
-                else { ready = true; first?.let { send(it) } }     // connected and signed in: now ask for the room (if we already know it)
+                else { ready = true; lobbyTries = 0; first?.let { send(it) } }     // connected and signed in: now ask for the room (if we already know it)
             }
             "lobby" -> {
                 you = o.optInt("you", you)
@@ -265,5 +292,5 @@ class OnlineLink(ctx: Context) {
         ws = null
     }
 
-    private companion object { const val MAX_TRIES = 12; const val GIVE_UP_MS = 120_000L }
+    private companion object { const val LOBBY_TRIES = 8; const val MAX_TRIES = 12; const val GIVE_UP_MS = 120_000L }
 }
