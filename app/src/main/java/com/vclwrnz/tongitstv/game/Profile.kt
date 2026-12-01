@@ -64,6 +64,7 @@ object Profile {
         val p = app.getSharedPreferences("tongits", Context.MODE_PRIVATE)
         prefs = p
         dir = app.filesDir
+        OnlineAccount.load(app)
         username = (p.getString("pf_name", DEFAULT_NAME) ?: DEFAULT_NAME).ifBlank { DEFAULT_NAME }
         games = p.getInt("pf_games", 0)
         wins = p.getInt("pf_wins", 0)
@@ -135,5 +136,53 @@ object Profile {
     fun formatTime(ms: Long): String {
         val m = ms / 60000L
         return "${m / 1440L}d ${(m % 1440L) / 60L}h ${m % 60L}m"
+    }
+}
+
+/**
+ * Your ONLINE account: chips and stats, kept apart from the offline balance and the offline profile. The server is the one that
+ * knows them (it keeps them in its database); this is the copy the phone last heard, so the profile can show it any time.
+ */
+object OnlineAccount {
+    const val START = 1000
+
+    private var prefs: SharedPreferences? = null
+
+    var chips by mutableStateOf(START)
+        private set
+    var games by mutableStateOf(0)
+        private set
+    var wins by mutableStateOf(0)
+        private set
+    var bestStreak by mutableStateOf(0)
+        private set
+    var streak by mutableStateOf(0)
+        private set
+
+    val losses: Int get() = games - wins
+    val winRate: Int get() = if (games == 0) 0 else (wins * 100f / games).roundToInt()
+    val rank: PlayerRank get() = PlayerRank.values().last { wins >= it.minWins }
+    val nextRank: PlayerRank? get() = PlayerRank.values().firstOrNull { it.minWins > wins }
+    val rankProgress: Float
+        get() {
+            val n = nextRank ?: return 1f
+            val r = rank
+            return ((wins - r.minWins).toFloat() / (n.minWins - r.minWins)).coerceIn(0f, 1f)
+        }
+
+    fun load(ctx: Context) {
+        val p = ctx.applicationContext.getSharedPreferences("tongits", Context.MODE_PRIVATE)
+        prefs = p
+        chips = p.getInt("on_chips", START)
+        games = p.getInt("on_games", 0)
+        wins = p.getInt("on_wins", 0)
+        bestStreak = p.getInt("on_best", 0)
+        streak = p.getInt("on_streak", 0)
+    }
+
+    /** The server told us the numbers (when you connect and after every round). */
+    fun update(newChips: Int, newGames: Int, newWins: Int, newStreak: Int, newBest: Int) {
+        chips = newChips; games = newGames; wins = newWins; streak = newStreak; bestStreak = newBest
+        prefs?.edit()?.putInt("on_chips", chips)?.putInt("on_games", games)?.putInt("on_wins", wins)?.putInt("on_best", bestStreak)?.putInt("on_streak", streak)?.apply()
     }
 }

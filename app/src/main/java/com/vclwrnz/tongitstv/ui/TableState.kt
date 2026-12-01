@@ -31,6 +31,8 @@ const val START_BALANCE = 1000
 /** When you can't cover the ante at the 100 bet, your chips refill to this. */
 const val REFILL_BALANCE = 1000
 const val DEFAULT_STAKE = 100
+/** Every online table plays this bet (the server does the same maths). Your online chips are kept apart from the offline ones. */
+const val ONLINE_STAKE = 100
 /** Coins: a rare second currency. One coin swaps for this many chips (SWAP on the main page). */
 const val COIN_CHIPS = 100_000
 /** Chance per finished round that a coin turns up in the deck (0.012 = about 1 round in 80). Lower it to make coins rarer. */
@@ -751,9 +753,9 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         controller.stop()
         pendingMode = null
         state.online = true
-        state.chips = balance()
+        state.chips = link.startBals.getOrNull(link.you) ?: OnlineAccount.chips   // the online balance, never the offline one
         state.coverStake = 0
-        state.stake = 0
+        state.stake = ONLINE_STAKE
         mode = when (link.mode) { "joker" -> GameMode.JOKER_SAGA; "time" -> GameMode.TIME_TRIAL; else -> GameMode.CLASSIC }
         controller = OnlineSession(
             link, state, players, TongitsTableUi(state, ::settle, { false }), viewModelScope,
@@ -765,9 +767,9 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         val oppPics = link.opponentPics()
         val opp = link.opponentNames().mapIndexed { i, n -> val l = looks[i % looks.size]; Persona(n, l.bg, l.skin, l.hair, l.shirt, l.style, l.beard, l.glasses, l.family, oppPics.getOrNull(i)) }
         state.cast = listOf(YOU) + opp
-        state.sessionStart = listOf(state.chips, 0, 0)
+        state.sessionStart = listOf(state.chips, link.startBals.getOrNull((1 + link.you) % 3) ?: OnlineAccount.START, link.startBals.getOrNull((2 + link.you) % 3) ?: OnlineAccount.START)
         state.potCarry = 0; state.hitter = -1; state.hits = 0
-        for (p in 1..2) state.oppChips[p] = 0
+        for (p in 1..2) state.oppChips[p] = link.startBals.getOrNull((p + link.you) % 3) ?: OnlineAccount.START
         for (p in 0..2) state.roundsWon[p] = 0
         state.round = 0
         dealer = 0
@@ -803,18 +805,19 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
     /** Back from the table to the main page. */
     fun exitToMenu() {
         controller.stop()
+        val wasOnline = state.online
         state.online = false
         clockJob?.cancel(); state.clockOn = false; state.challengeLeft = 0f; state.streak = 0
         // Backed out of a dealt round before touching a card or making any move: the bet and the pot payment come back.
         if (state.anteHeld && !state.humanActed && state.result == null) {
             state.chips = satAdd(state.chips, state.stake + state.potAnte)
-            prefs.edit().putInt("bank", state.chips).apply()
+            if (!wasOnline) prefs.edit().putInt("bank", state.chips).apply()
         }
         state.anteHeld = false
         // Leaving the game room: the Hitter's Pot and the hit streak start over next time.
         if (mode != null) {
             state.potCarry = 0; state.hitter = -1; state.hits = 0
-            prefs.edit().putInt(key("pot_carry"), 0).putInt(key("hitter"), -1).putInt(key("hits"), 0).apply()
+            if (!wasOnline) prefs.edit().putInt(key("pot_carry"), 0).putInt(key("hitter"), -1).putInt(key("hits"), 0).apply()
         }
         state.challenge?.complete(false)
         state.coverStake = 0
@@ -849,7 +852,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
             state.hitter = -1; state.hits = 0
         }
         val youWon = r.winner == state.human
-        com.vclwrnz.tongitstv.game.Profile.recordGame(youWon)
+        if (!state.online) com.vclwrnz.tongitstv.game.Profile.recordGame(youWon)   // online games count in your online stats (the server keeps them)
         state.roundsWon[r.winner]++
         // The bet is separate: whoever wins the round takes it, every round.
         var delta = if (youWon) state.bet - state.stake else -state.stake
@@ -883,9 +886,9 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
             val hand = state.handOf(p).map { it.card }
             val laid = state.melds[p].flatMap { it.cards }
             // A bonus switched off in the settings page counts nothing and pays nothing.
-            state.aceCount[p] = if (GameSettings.aceBonus) (hand + laid).count { it.rank == Rank.ACE } else 0
-            state.kingCount[p] = if (GameSettings.kingBonus) (hand + laid).count { it.rank == Rank.KING } else 0
-            state.quadCount[p] = if (GameSettings.quadBonus) hand.filter { !it.isJoker }.groupBy { it.rank }.count { it.value.size == 4 } else 0
+            state.aceCount[p] = if (state.online || GameSettings.aceBonus) (hand + laid).count { it.rank == Rank.ACE } else 0
+            state.kingCount[p] = if (state.online || GameSettings.kingBonus) (hand + laid).count { it.rank == Rank.KING } else 0
+            state.quadCount[p] = if (state.online || GameSettings.quadBonus) hand.filter { !it.isJoker }.groupBy { it.rank }.count { it.value.size == 4 } else 0
         }
         val aceTotal = state.aceCount.sum()
         val kingTotal = state.kingCount.sum()
@@ -917,7 +920,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
             state.burnNet[p] -= pay
             state.burnNet[r.winner] += pay
         }
-        prefs.edit().putInt("bank", state.chips).putInt(key("pot_carry"), state.potCarry)
+        if (!state.online) prefs.edit().putInt("bank", state.chips).putInt(key("pot_carry"), state.potCarry)
             .putInt(key("hitter"), state.hitter).putInt(key("hits"), state.hits).apply()
         // Coins: one for each new bet tier your balance has reached, and now and then one turns up in the deck.
         val tierCoins = if (state.online) 0 else claimTierCoins(state.chips)
@@ -984,7 +987,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
         state.round++
         var refilled = false
         if (state.chips < state.stake + state.potAnte) { state.chips = REFILL_BALANCE; refilled = true }   // out of chips at the 100 game: refill 1,000
-        val swapped = replaceBrokeOpponents()
+        val swapped = if (state.online) null else replaceBrokeOpponents()   // online: the opponents are real players
         state.chips -= state.stake + state.potAnte
         state.anteHeld = true; state.humanActed = false
         for (p in 1..2) {
@@ -1001,7 +1004,7 @@ class TableViewModel(app: Application) : AndroidViewModel(app) {
             state.burst(seatChipPos(p), HIT_POS, 5, p * 250L + 120L)  // and adds the stake to the Hitter's Pot
         }
         state.pot = satAdd(state.potCarry, state.potAnte * 3)   // carried Hitter's Pot + everyone's pot payment
-        prefs.edit().putInt("bank", state.chips).apply()
+        if (!state.online) prefs.edit().putInt("bank", state.chips).apply()   // the online balance is kept by the server
         startClock()
         controller.start(dealer)
     }

@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.vclwrnz.tongitstv.BuildConfig
+import com.vclwrnz.tongitstv.game.OnlineAccount
 import com.vclwrnz.tongitstv.game.Profile
 import kotlinx.coroutines.channels.Channel
 import okhttp3.OkHttpClient
@@ -53,6 +54,8 @@ class OnlineLink(ctx: Context) {
     @Volatile var mode: String = "classic"
     /** Profile pictures in the SERVER's seat order (null = none), known with the first deal. */
     @Volatile var pics: List<ImageBitmap?> = emptyList()
+    /** Every seat's chips before the antes, in the SERVER's seat order, known with the first deal. */
+    @Volatile var startBals: List<Int> = emptyList()
     val inbox = Channel<JSONObject>(Channel.UNLIMITED)
     @Volatile var closed = false
     /** True while the connection is down in a game and the link is trying to get back. */
@@ -128,6 +131,8 @@ class OnlineLink(ctx: Context) {
     private fun handle(text: String) {
         val o = try { JSONObject(text) } catch (e: Exception) { return }
         o.optString("mode", "").takeIf { it.isNotEmpty() }?.let { mode = it }
+        // Your online chips and stats (sent when you connect and after every round).
+        o.optJSONObject("acct")?.let { a -> OnlineAccount.update(a.optInt("chips", OnlineAccount.chips), a.optInt("games"), a.optInt("wins"), a.optInt("streak"), a.optInt("best")) }
         when (o.optString("t")) {
             "hello" -> {
                 if (o.has("you")) {
@@ -157,6 +162,7 @@ class OnlineLink(ctx: Context) {
                         android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap()
                     } catch (_: Exception) { null }
                 }
+                o.optJSONArray("bals")?.let { b -> startBals = (0 until b.length()).map { b.optInt(it) } }
                 started = true
                 inbox.trySend(o)
             }

@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.vclwrnz.tongitstv.audio.SoundFx
+import com.vclwrnz.tongitstv.game.OnlineAccount
 import com.vclwrnz.tongitstv.game.Profile
 import kotlinx.coroutines.delay
 import kotlin.math.PI
@@ -144,7 +145,17 @@ internal fun ProfileScreen(open: Boolean, onClose: () -> Unit) {
     val tileShape = RoundedCornerShape(30.dp)
     val ace = rememberTileArt("card_ace_spades")
     val king = rememberTileArt("card_king_hearts")
-    val rate = if (Profile.games == 0) 0f else Profile.wins.toFloat() / Profile.games
+    var showOnline by remember { mutableStateOf(false) }   // which stats the page shows: offline or online
+    var modeFocus by remember { mutableStateOf(false) }
+    val gGames = if (showOnline) OnlineAccount.games else Profile.games
+    val gWins = if (showOnline) OnlineAccount.wins else Profile.wins
+    val gLosses = gGames - gWins
+    val gRate = if (gGames == 0) 0 else Math.round(gWins * 100f / gGames)
+    val gBest = if (showOnline) OnlineAccount.bestStreak else Profile.bestStreak
+    val gRank = if (showOnline) OnlineAccount.rank else Profile.rank
+    val gNext = if (showOnline) OnlineAccount.nextRank else Profile.nextRank
+    val gProgress = if (showOnline) OnlineAccount.rankProgress else Profile.rankProgress
+    val rate = if (gGames == 0) 0f else gWins.toFloat() / gGames
     Box(
         Modifier.fillMaxSize().graphicsLayer { alpha = fade }.background(Felt)
             .pointerInput(Unit) { detectTapGestures { } }   // taps don't reach the page behind
@@ -162,6 +173,16 @@ internal fun ProfileScreen(open: Boolean, onClose: () -> Unit) {
                 .clickable { SoundFx.click(); onClose() },
             contentAlignment = Alignment.Center,
         ) { Txt("< BACK", 28f, Gold, FontWeight.Black, center = true) }
+
+        // Switch between the offline and the online stats
+        val tgShape = RoundedCornerShape(14.dp)
+        Box(
+            at(1100f, 19f, 560f, 58f).clip(tgShape)
+                .border(if (modeFocus) 5.dp else 2.dp, if (modeFocus) Color.White else Gold.copy(alpha = 0.6f), tgShape)
+                .onFocusChanged { modeFocus = it.isFocused }
+                .clickable { SoundFx.click(); showOnline = !showOnline },
+            contentAlignment = Alignment.Center,
+        ) { Txt(if (showOnline) "ONLINE STATS  ·  OK: offline" else "OFFLINE STATS  ·  OK: online", 26f, Gold, FontWeight.Black, center = true) }
 
         // Two cards peek out from behind the picture frame
         if (ace != null) Image(ace, null, at(50f, 290f, 220f, 308f).graphicsLayer { rotationZ = -14f }, contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Low)
@@ -197,47 +218,47 @@ internal fun ProfileScreen(open: Boolean, onClose: () -> Unit) {
         // Rank and the way to the next one
         val pill = RoundedCornerShape(35.dp)
         Box(at(720f, 285f, 280f, 70f).clip(pill).background(Gold), contentAlignment = Alignment.Center) {
-            Txt(Profile.rank.title, 34f, Ink, FontWeight.Black, spacing = 3f, center = true)
+            Txt(gRank.title, 34f, Ink, FontWeight.Black, spacing = 3f, center = true)
         }
         Box(at(1030f, 310f, 460f, 24f).clip(RoundedCornerShape(12.dp)).background(Track)) {
-            Box(Modifier.fillMaxHeight().width((460f * Profile.rankProgress).dp).background(Gold))
+            Box(Modifier.fillMaxHeight().width((460f * gProgress).dp).background(Gold))
         }
-        val next = Profile.nextRank
+        val next = gNext
         Txt(
-            if (next != null) "${next.minWins - Profile.wins} wins to ${next.title}" else "TOP RANK",
+            if (next != null) "${next.minWins - gWins} wins to ${next.title}" else "TOP RANK",
             28f, Soft, FontWeight.Medium, modifier = at(1520f, 304f, 340f),
         )
 
         // Win rate, with the wins and losses bar
         Box(at(720f, 390f, 560f, 280f).clip(tileShape).background(TileBg).border(4.dp, Gold.copy(alpha = 0.5f), tileShape)) {
             Txt("WIN RATE", 30f, Soft, FontWeight.Medium, spacing = 3f, modifier = at(40f, 28f, 480f))
-            FitTxt(if (Profile.games == 0) "-" else "${Profile.winRate}%", 110f, Gold, FontWeight.Black, modifier = at(40f, 70f, 480f))
-            Box(at(40f, 196f, 480f, 26f).clip(RoundedCornerShape(13.dp)).background(if (Profile.games == 0) Track else LossRed)) {
+            FitTxt(if (gGames == 0) "-" else "${gRate}%", 110f, Gold, FontWeight.Black, modifier = at(40f, 70f, 480f))
+            Box(at(40f, 196f, 480f, 26f).clip(RoundedCornerShape(13.dp)).background(if (gGames == 0) Track else LossRed)) {
                 Box(Modifier.fillMaxHeight().width((480f * rate).dp).background(Gold))
             }
-            Txt("${Profile.wins} wins", 28f, Gold, FontWeight.Bold, modifier = at(40f, 232f, 240f))
+            Txt("${gWins} wins", 28f, Gold, FontWeight.Bold, modifier = at(40f, 232f, 240f))
             Box(at(280f, 232f, 240f, 40f), contentAlignment = Alignment.CenterEnd) {
-                Txt("${Profile.losses} losses", 28f, Color(0xFFF09595), FontWeight.Bold)
+                Txt("${gLosses} losses", 28f, Color(0xFFF09595), FontWeight.Bold)
             }
         }
 
         // Games played
         Box(at(1300f, 390f, 560f, 280f).clip(tileShape).background(TileBg).border(4.dp, Gold.copy(alpha = 0.5f), tileShape)) {
             Txt("GAMES PLAYED", 30f, Soft, FontWeight.Medium, spacing = 3f, modifier = at(40f, 28f, 480f))
-            FitTxt(Profile.games.toString(), 140f, Gold, FontWeight.Black, modifier = at(40f, 90f, 480f))
+            FitTxt(gGames.toString(), 140f, Gold, FontWeight.Black, modifier = at(40f, 90f, 480f))
         }
 
         // Best streak
         Box(at(720f, 700f, 560f, 280f).clip(tileShape).background(TileBg).border(4.dp, Gold.copy(alpha = 0.5f), tileShape)) {
             Txt("BEST STREAK", 30f, Soft, FontWeight.Medium, spacing = 3f, modifier = at(40f, 28f, 480f))
-            Txt(Profile.bestStreak.toString(), 140f, Gold, FontWeight.Black, modifier = at(40f, 90f, 200f))
-            Txt("wins in a row", 30f, Soft, FontWeight.Medium, modifier = at(40f + 80f * Profile.bestStreak.toString().length + 24f, 172f, 300f))
+            Txt(gBest.toString(), 140f, Gold, FontWeight.Black, modifier = at(40f, 90f, 200f))
+            Txt("wins in a row", 30f, Soft, FontWeight.Medium, modifier = at(40f + 80f * gBest.toString().length + 24f, 172f, 300f))
         }
 
         // Time played
         Box(at(1300f, 700f, 560f, 280f).clip(tileShape).background(TileBg).border(4.dp, Gold.copy(alpha = 0.5f), tileShape)) {
-            Txt("TIME PLAYED", 30f, Soft, FontWeight.Medium, spacing = 3f, modifier = at(40f, 28f, 480f))
-            FitTxt(Profile.formatTime(Profile.totalMs(now)), 84f, Gold, FontWeight.Black, modifier = at(40f, 110f, 480f))
+            Txt(if (showOnline) "ONLINE CHIPS" else "TIME PLAYED", 30f, Soft, FontWeight.Medium, spacing = 3f, modifier = at(40f, 28f, 480f))
+            FitTxt(if (showOnline) String.format(java.util.Locale.US, "%,d", OnlineAccount.chips) else Profile.formatTime(Profile.totalMs(now)), 84f, Gold, FontWeight.Black, modifier = at(40f, 110f, 480f))
         }
 
         Box(at(900f, 1021f, 930f, 40f), contentAlignment = Alignment.CenterEnd) {

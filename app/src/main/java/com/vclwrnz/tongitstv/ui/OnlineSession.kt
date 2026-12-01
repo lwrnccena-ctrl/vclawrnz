@@ -124,6 +124,14 @@ internal class OnlineSession(
                 }
                 syncClock(m)
             }
+            "over" -> {
+                // The server paid the round: its numbers are the real ones (the table's own sums only drive the animation).
+                val b = m.optJSONArray("bals")
+                if (b != null && b.length() == 3) {
+                    state.chips = b.optInt(srvSeat(0))
+                    for (u in 1..2) state.oppChips[u] = b.optInt(srvSeat(u))
+                }
+            }
             "reconnecting" -> onProblem("Connection lost. Reconnecting...", false)
             "reconnected" -> onProblem("Back online", false)
             "ask" -> {

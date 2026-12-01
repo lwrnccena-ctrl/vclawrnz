@@ -83,6 +83,10 @@ data class ViewDto(
     val leftMs: Long = 0,                 // the same, as time left from now (clocks on phones differ)
 )
 
+/** A player's online account, sent to that player only. */
+@Serializable
+data class AcctDto(val chips: Int, val games: Int, val wins: Int, val streak: Int, val best: Int)
+
 @Serializable
 data class S2C(
     val t: String,
@@ -98,6 +102,9 @@ data class S2C(
     val msg: String? = null,
     val mode: String? = null,          // the room's mode: "classic", "joker" or "time"
     val pics: List<String?>? = null,   // start: every seat's picture (null = none), in seat order
+    val acct: AcctDto? = null,         // hello / over: YOUR online chips and stats
+    val bals: List<Int>? = null,       // start: every seat's chips before the antes; over: after the round (server seat order)
+    val deltas: List<Int>? = null,     // over: what every seat won or lost this round
 )
 
 fun Card.code(): String = "${rank.name}:${suit.name}"

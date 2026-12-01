@@ -74,9 +74,10 @@ fun Application.module() {
                         val id = Auth.verify(msg.token, msg.name, msg.pic)
                         if (id == null) { send(Frame.Text(Wire.encodeToString(S2C.serializer(), S2C("error", msg = "Sign-in failed")))); close(); return@webSocket }
                         conn = Conn(this, id)
+                        conn.acct = Accounts.get(id.uid)   // your online chips and stats (from the database)
                         // Already in a match (dropped connection, phone restarted)? Put them straight back.
                         Rooms.current(id.uid)?.let { m -> room = m; m.inbox.send(Cmd.Join(conn)) }
-                        if (room == null) conn.send(S2C("hello"))
+                        if (room == null) conn.send(S2C("hello", acct = conn.acct?.dto()))
                         continue
                     }
                     val c = conn

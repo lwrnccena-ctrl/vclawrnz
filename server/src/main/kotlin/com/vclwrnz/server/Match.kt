@@ -14,6 +14,7 @@ import kotlin.random.asKotlinRandom
 
 /** One phone's open connection. */
 class Conn(val session: WebSocketSession, val identity: Identity) {
+    var acct: Acct? = null            // this player's online account
     suspend fun send(m: S2C) {
         try { session.send(Frame.Text(Wire.encodeToString(m))) } catch (_: Exception) { /* a dead connection is handled by Leave */ }
     }
@@ -42,7 +43,8 @@ class Match(
     val mode: String = "classic",          // "classic", "joker" (2 wild jokers) or "time" (short turns)
     private val onEnd: (Match) -> Unit,
 ) {
-    class Seat(val name: String, val uid: String?, var conn: Conn?, val bot: Boolean, val pic: String? = null) {
+    class Seat(val name: String, val uid: String?, var conn: Conn?, val bot: Boolean, val pic: String? = null, val acct: Acct? = null) {
+        var bal = Accounts.START        // this seat's chips in this match (humans start from their online account)
         var misses = 0                  // turns in a row this human let the clock run out
         val seenIds = HashSet<String>() // action ids already handled (a resend is ignored)
         val away: Boolean get() = !bot && (conn == null || misses >= 2)
@@ -71,6 +73,11 @@ class Match(
     private var overAt = Long.MAX_VALUE
     private val readyNext = HashSet<Int>()      // seats whose player pressed "next round"
     private var lastActive = System.currentTimeMillis()
+    private var potCarry = 0                     // the Hitter's Pot carried over, and who is on a hit streak
+    private var hitter = -1
+    private var hits = 0
+    private var settled = false                  // this round's chips were already paid
+    private var lastNet = IntArray(3)
 
     fun launch() { scope.launch { run() } }
 
@@ -126,14 +133,14 @@ class Match(
         if (back >= 0) {                       // coming back to a seat (reconnect)
             seats[back]!!.conn = conn
             seats[back]!!.misses = 0
-            conn.send(S2C("hello", you = back, resume = true, code = code, mode = mode))
+            conn.send(S2C("hello", you = back, resume = true, code = code, mode = mode, acct = conn.acct?.dto()))
             if (started) conn.send(S2C("start", events = roundLog.map { dto(it, viewer = back) }, view = view(back), pics = seats.map { it?.pic }, resume = true, mode = mode)) else sendLobby()
             return
         }
         val free = seats.indexOfFirst { it == null }
         if (started || free < 0) { conn.send(S2C("error", msg = "That match is full or already started")); return }
-        seats[free] = Seat(conn.identity.name, uid, conn, bot = false, pic = conn.identity.pic)
-        conn.send(S2C("hello", you = free, resume = false, code = code, mode = mode))
+        seats[free] = Seat(conn.identity.name, uid, conn, bot = false, pic = conn.identity.pic, acct = conn.acct)
+        conn.send(S2C("hello", you = free, resume = false, code = code, mode = mode, acct = conn.acct?.dto()))
         if (quick && fillAt == Long.MAX_VALUE) fillAt = System.currentTimeMillis() + QUICK_FILL_MS
         if (seats.all { it != null }) startGame() else sendLobby()
     }
@@ -171,6 +178,7 @@ class Match(
         captured.clear()
         roundLog.clear()
         memory.reset()
+        prepareRound(first = false)
         e.deal(winner)
         broadcast("start")
         scheduleTurn()
@@ -187,6 +195,7 @@ class Match(
         memory.reset()
         e.listener = { captured.add(it); roundLog.add(it); memory.observe(it) }
         e.fightResponder = { p -> fightAnswer(e.players.indexOf(p)) }
+        prepareRound(first = true)
         e.deal(0)
         broadcast("start")
         scheduleTurn()
@@ -300,13 +309,72 @@ class Match(
             broadcast("events")
             val hands = e.players.map { p -> p.hand.map { it.code() } }
             val r = e.result!!
-            for (i in 0 until 3) seats[i]?.conn?.send(S2C("over", result = r.toDto(hands)))
+            if (!settled) { settled = true; lastNet = settleRound(e, r) }
+            val bals = seats.map { it?.bal ?: Accounts.START }
+            for (i in 0 until 3) seats[i]?.conn?.send(S2C("over", result = r.toDto(hands), bals = bals, deltas = lastNet.toList(), acct = seats[i]?.acct?.dto()))
             overAt = System.currentTimeMillis() + OVER_LINGER_MS
             return
         }
         scheduleTurn()
         if (e.current == turnBefore && !seats[e.current]!!.bot) deadline = maxOf(deadline, System.currentTimeMillis() + (if (mode == "time") TRIAL_SAME_MS else SAME_TURN_MS))
         broadcast("events")
+    }
+
+    // ---------------------------------------------------------------- chips
+
+    /** Before a round is dealt: humans start from their online account, and anyone who can't pay the ante is refilled (like offline). */
+    private fun prepareRound(first: Boolean) {
+        settled = false
+        for (s in seats) {
+            if (s == null) continue
+            if (first) s.bal = s.acct?.chips ?: Accounts.START
+            if (s.bal < STAKE + STAKE / 2) s.bal = Accounts.START
+        }
+    }
+
+    /**
+     * Pays the round that just ended: the SAME rules as offline play at the 100 bet. Everyone pays the bet and the Hitter's Pot
+     * ante; the winner takes the bet; a second win in a row also takes the pot; aces, kings and fours kept, the fight penalty
+     * and burned players pay on top. Returns what each seat won or lost, and saves every human's online account.
+     */
+    private fun settleRound(e: TongitsEngine, r: GameResult): IntArray {
+        val s = STAKE
+        val pa = s / 2
+        val net = IntArray(3)
+        val potNow = potCarry + pa * 3
+        val payout = r.winner == hitter && hits >= 1
+        for (i in 0..2) net[i] -= s + pa
+        net[r.winner] += s * 3
+        if (payout) { net[r.winner] += potNow; hitter = -1; hits = 0; potCarry = 0 }
+        else { if (r.winner == hitter) hits++ else { hitter = r.winner; hits = 1 }; potCarry = potNow }
+        val ace = IntArray(3); val king = IntArray(3); val quad = IntArray(3)
+        for (p in 0..2) {
+            val hand = e.players[p].hand
+            val all = hand + e.players[p].melds.flatMap { it.cards }
+            ace[p] = all.count { it.rank == Rank.ACE }
+            king[p] = all.count { it.rank == Rank.KING }
+            quad[p] = hand.filter { !it.isJoker }.groupBy { it.rank }.count { it.value.size == 4 }
+        }
+        val aceT = ace.sum(); val kingT = king.sum(); val quadT = quad.sum()
+        val fightLosers = if (r.kind == ResultKind.FIGHT) r.fighters.filter { it != r.winner } else emptyList()
+        for (p in 0..2) {
+            net[p] += (s / 10) * (3 * ace[p] - aceT) + (s / 20) * (3 * king[p] - kingT) + s * (3 * quad[p] - quadT)
+            net[p] += if (p == r.winner) s * fightLosers.size else if (p in fightLosers) -s else 0
+        }
+        for (p in r.burned) {                      // burned (no meld when the deck ran out): pays the winner 5 x the bet, up to what they hold
+            val pay = minOf(s * 5, maxOf(0, (seats[p]?.bal ?: 0) + net[p]))
+            net[p] -= pay; net[r.winner] += pay
+        }
+        for (i in 0..2) {
+            val seat = seats[i] ?: continue
+            seat.bal = maxOf(0, seat.bal + net[i])
+            val a = seat.acct ?: continue
+            a.chips = seat.bal
+            a.games++
+            if (i == r.winner) { a.wins++; a.streak++; if (a.streak > a.best) a.best = a.streak } else a.streak = 0
+            Accounts.save(a)
+        }
+        return net
     }
 
     // ---------------------------------------------------------------- what each phone may see
@@ -316,7 +384,7 @@ class Match(
         captured.clear()
         for (i in 0 until 3) {
             val c = seats[i]?.conn ?: continue
-            c.send(S2C(type, events = evs.map { dto(it, viewer = i) }, view = view(i), pics = if (type == "start") seats.map { it?.pic } else null, mode = if (type == "start") mode else null))
+            c.send(S2C(type, events = evs.map { dto(it, viewer = i) }, view = view(i), pics = if (type == "start") seats.map { it?.pic } else null, mode = if (type == "start") mode else null, bals = if (type == "start") seats.map { it?.bal ?: Accounts.START } else null))
         }
     }
 
@@ -351,6 +419,7 @@ class Match(
     }
 
     companion object {
+        const val STAKE = 100              // every online table plays the 100 bet
         const val TRIAL_THINK_MS = 400L    // Time Trial: bots move faster
         const val TRIAL_TURN_MS = 15_000L  // Time Trial: a human's time for a whole turn
         const val TRIAL_SAME_MS = 6_000L   // Time Trial: at least this much left after each move within a turn
