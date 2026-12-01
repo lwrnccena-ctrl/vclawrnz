@@ -179,7 +179,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
             Box(Modifier.fillMaxSize().focusProperties { canFocus = !locked }) {
                 Backdrop(s, vm.mode, if (atMenu) 100 else if (betting) chosen else s.stake, t, slideV)
                 if (!s.viewing) SlotPadLayer(t)   // under the cards, so the dumped card shows on top of its pad
-                Hud(vm, onQuit, betting || atMenu, t)
+                Hud(vm, onQuit, betting || atMenu, t, onlineHub = atMenu && menuPage == 2 && menuSub == 2)
                 val slots = s.slots()
                 val plain = isHardBet(s.stake)   // hard and super hardcore tables: plain cards, no colour hints at all
                 val chow = if (plain) emptySet() else s.chowCards()   // hand cards that can take the top discard
@@ -1012,7 +1012,7 @@ private fun Avatar(s: TableState, p: Int, x: Float, left: Boolean, glow: Float) 
 }
 
 @Composable
-private fun Hud(vm: TableViewModel, onQuit: () -> Unit, betting: Boolean, t: () -> Float) {
+private fun Hud(vm: TableViewModel, onQuit: () -> Unit, betting: Boolean, t: () -> Float, onlineHub: Boolean = false) {
     val s = vm.state
     val myTurn = s.turn == s.human && s.result == null && s.challenge == null && s.revealed
     val draw = myTurn && s.phase == Phase.DRAW
@@ -1078,7 +1078,7 @@ private fun Hud(vm: TableViewModel, onQuit: () -> Unit, betting: Boolean, t: () 
     ) {
         ChipIcon(38.dp)
         Spacer(Modifier.width(12.dp))
-        FitTxt(fmt(if (betting) vm.balance() else s.chips), 42f, Gold, FontWeight.Black)
+        FitTxt(fmt(if (onlineHub) com.vclwrnz.tongitstv.game.OnlineAccount.chips else if (betting) vm.balance() else s.chips), 42f, Gold, FontWeight.Black)   // the online page shows your ONLINE chips
     }
     // Your coins (a rare currency: 1 coin swaps for 100,000 chips on the main page), in a pill beside the balance.
     Row(
