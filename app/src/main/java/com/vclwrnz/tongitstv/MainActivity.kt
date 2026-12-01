@@ -37,6 +37,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.vclwrnz.tongitstv.ui.Net.start(this)
         SoundFx.init(this)
         GameSettings.load(this)
         com.vclwrnz.tongitstv.game.Profile.load(this)

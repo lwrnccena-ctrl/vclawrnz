@@ -123,6 +123,9 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     var onlineOpen by remember { mutableStateOf(false) }    // the online waiting room
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val onlineLink = Online.link
+    var noNetTick by remember { mutableStateOf(0) }        // bumped to show the "no internet" notice
+    // Online play only opens when a connection is detected; otherwise the notice shows and nothing opens.
+    fun needNet(go: () -> Unit) { if (Net.isOnline(ctx)) go() else noNetTick++ }
     // The server has dealt: open the table.
     LaunchedEffect(onlineLink?.started) {
         if (onlineLink != null && onlineLink.started && vm.mode == null) { vm.startOnline(onlineLink); onlineOpen = false }
@@ -139,6 +142,10 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     val homeSlide = remember { Animatable(if (atMenu) 0f else 1f) }
     val homeV: () -> Float = remember { { homeSlide.value } }
     LaunchedEffect(menuPage) { homeSlide.animateTo(if (menuPage == 0) 0f else 1f, tween(480, easing = FastOutSlowInEasing)) }
+    // The connection went away while the online page is showing: back to the home page.
+    LaunchedEffect(Net.online) {
+        if (!Net.online) { delay(1500); if (!Net.online && menuPage == 2 && atMenu && !onlineOpen) { menuPage = 0; noNetTick++ } }
+    }
     val showHome by remember { derivedStateOf { homeSlide.value < 1f } }
     val showSub by remember { derivedStateOf { homeSlide.value > 0f } }
     LaunchedEffect(atMenu) {
@@ -251,7 +258,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
                 active = atMenu && menuPage == 0 && !settingsOpen && !profileOpen && !onlineOpen, slide = homeV, focus = homeFocus, settingsOpen = settingsOpen,
                 onSettings = { homeFocus = 3; settingsOpen = true },
                 onOffline = { homeFocus = 0; menuFocus = 0; menuSub = 1; menuPage = 1 },
-                onOnline = { homeFocus = 1; menuSub = 2; menuPage = 2 },
+                onOnline = { needNet { homeFocus = 1; menuSub = 2; menuPage = 2 } },
                 coins = vm.coins, onSwap = { vm.swapCoin() },
             )
             if (showMenu && showSub && menuSub == 1) ModePicker(
@@ -264,8 +271,10 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
             if (atMenu && showSub && menuSub == 2) OnlinePicker(
                 active = menuPage == 2 && !settingsOpen && !profileOpen && !onlineOpen, enter = homeV, settingsOpen = settingsOpen,
                 onPick = { kind, mode ->
-                    if (kind == "join") askRoomCode(ctx) { code -> Online.begin(ctx, "join", code); onlineOpen = true }
-                    else { Online.begin(ctx, kind, null, mode); onlineOpen = true }
+                    needNet {
+                        if (kind == "join") askRoomCode(ctx) { code -> Online.begin(ctx, "join", code); onlineOpen = true }
+                        else { Online.begin(ctx, kind, null, mode); onlineOpen = true }
+                    }
                 },
             )
             if (showSelection) BetSelection(
@@ -277,7 +286,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
             ProfileScreen(open = profileOpen && (atMenu || betting), onClose = { profileOpen = false })
             SettingsScreen(
                 open = settingsOpen && atMenu, onProfile = { settingsOpen = false; profileOpen = true }, onClose = { settingsOpen = false },
-                onOnline = { kind, code -> settingsOpen = false; Online.begin(ctx, kind, code); onlineOpen = true },
+                onOnline = { kind, code -> needNet { settingsOpen = false; Online.begin(ctx, kind, code); onlineOpen = true } },
             )
             OnlineScreen(
                 open = onlineOpen && atMenu, link = Online.link,
@@ -286,6 +295,8 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
             )
             for (f in s.fx.toList()) key(f.id) { FxView(f, s) }
             Banner(s)
+            ConnectionBar(onlineLink)
+            NoNetworkNotice(noNetTick)
             TrialClock(vm)
             CoinToast(vm)
             for (b in s.chipFlights.toList()) key(b.id) { ChipFlight(s, b) }

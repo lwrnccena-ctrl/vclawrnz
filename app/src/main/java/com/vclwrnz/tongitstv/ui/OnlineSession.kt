@@ -132,7 +132,7 @@ internal class OnlineSession(
                     for (u in 1..2) state.oppChips[u] = b.optInt(srvSeat(u))
                 }
             }
-            "reconnecting" -> onProblem("Connection lost. Reconnecting...", false)
+            "reconnecting" -> { }          // the reconnecting bar on screen shows this until we are back
             "reconnected" -> onProblem("Back online", false)
             "ask" -> {
                 val caller = uiSeat(m.optInt("caller"))

@@ -3,6 +3,7 @@ package com.vclwrnz.tongitstv.ui
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -37,10 +38,12 @@ object Online {
  * device; the server only ever sees that secret (it works out who you are from it), so nobody else can take your seat.
  * Game messages (the deal, the moves, fight questions) are queued in [inbox] for the [OnlineSession] to play back.
  *
- * If the connection drops DURING a game, the link keeps trying to get back (about a minute and a half). The server keeps your
+ * If the connection drops DURING a game, the link keeps trying to get back (up to about two minutes; while the phone or TV has
+ * no internet at all it just waits for it and tries again the moment it is back, without using up tries). The server keeps your
  * seat and plays for you meanwhile; when you are back it sends the whole round again and the table rebuilds itself from it.
  */
 class OnlineLink(ctx: Context) {
+    private val app = ctx.applicationContext
     private val prefs = ctx.getSharedPreferences("tongits", Context.MODE_PRIVATE)
     var status by mutableStateOf("Connecting...")
     var error by mutableStateOf<String?>(null)
@@ -59,14 +62,23 @@ class OnlineLink(ctx: Context) {
     val inbox = Channel<JSONObject>(Channel.UNLIMITED)
     @Volatile var closed = false
     /** True while the connection is down in a game and the link is trying to get back. */
-    @Volatile var reconnecting = false
+    var reconnecting by mutableStateOf(false)
+        private set
+    /** Failed tries so far in this reconnect (shown on the reconnecting bar). */
+    var attempts by mutableStateOf(0)
+        private set
+    val maxTries: Int get() = MAX_TRIES
 
     private var ws: WebSocket? = null
     private var first: JSONObject? = null
     private var request: Request? = null
     private var gen = 0          // which socket we are listening to; callbacks of an older one are ignored
-    private var attempts = 0
+    private var since = 0L           // when the connection was lost (elapsedRealtime)
     private val main = Handler(Looper.getMainLooper())
+    private val netListener: (Boolean) -> Unit = { on -> onNet(on) }
+    private val offlineCheck = Runnable { if (!closed && !reconnecting && !Net.online) dropped("No internet connection") }
+    private val retry = Runnable { if (!closed) tryAgain() }
+    init { Net.listen(netListener) }
     private val http = OkHttpClient.Builder().pingInterval(15, TimeUnit.SECONDS).build()
 
     private fun token(): String {
@@ -81,6 +93,7 @@ class OnlineLink(ctx: Context) {
     /** kind: "quick", "create" or "join" (with the room code). */
     fun open(kind: String, roomCode: String?, wantMode: String = "classic") {
         mode = wantMode
+        if (!Net.isOnline(app)) { error = "No internet connection"; return }
         val url = BuildConfig.SERVER_URL
         if (url.contains("YOUR-SERVER")) { error = "The online server isn't set up yet (see server/README.md)"; return }
         first = JSONObject().put("t", kind).put("mode", wantMode).also { if (roomCode != null) it.put("code", roomCode.trim().uppercase()) }
@@ -111,19 +124,50 @@ class OnlineLink(ctx: Context) {
         if (closed) return
         gen++                                           // whatever still arrives from the dead socket is ignored
         try { ws?.cancel() } catch (_: Exception) {}
-        if (!started) { lost(msg); return }
+        if (!started) { lost(if (!Net.online) "No internet connection" else msg); return }
+        if (!reconnecting) {
+            reconnecting = true
+            since = SystemClock.elapsedRealtime()
+            inbox.trySend(JSONObject().put("t", "reconnecting"))
+        }
+        if (SystemClock.elapsedRealtime() - since > GIVE_UP_MS) { lost("Couldn't get back into the game"); return }
+        if (!Net.online) { later(2000); return }       // no network at all: wait for it (onNet also wakes us), no try used
         if (attempts >= MAX_TRIES) { lost("Couldn't get back into the game"); return }
-        reconnecting = true
-        inbox.trySend(JSONObject().put("t", "reconnecting"))
         val wait = minOf(8000L, 1000L shl minOf(attempts, 3))   // 1, 2, 4, 8, 8, 8 ... seconds
         attempts++
-        main.postDelayed({ if (!closed) connect() }, wait)
+        later(wait)
+    }
+
+    private fun later(ms: Long) { main.removeCallbacks(retry); main.postDelayed(retry, ms) }
+
+    /** A scheduled try: go ahead if there is a network, otherwise keep waiting (until we give up). */
+    private fun tryAgain() {
+        if (Net.online) connect()
+        else if (SystemClock.elapsedRealtime() - since > GIVE_UP_MS) lost("Couldn't get back into the game")
+        else later(2000)
+    }
+
+    /** The device's network went away or came back (on the main thread). */
+    private fun onNet(on: Boolean) {
+        if (closed) return
+        if (!on) {
+            main.removeCallbacks(offlineCheck)
+            main.postDelayed(offlineCheck, 1500)        // a short blip is ignored; a real loss shows the reconnecting bar at once
+        } else {
+            main.removeCallbacks(offlineCheck)
+            if (started && reconnecting) {              // back online: don't wait for the next scheduled try
+                main.removeCallbacks(retry)
+                try { ws?.cancel() } catch (_: Exception) {}
+                connect()
+            }
+        }
     }
 
     private fun lost(msg: String) {
         if (closed) return
         closed = true
         reconnecting = false
+        Net.unlisten(netListener)
         main.removeCallbacksAndMessages(null)
         if (!started) error = msg else inbox.trySend(JSONObject().put("t", "lost").put("msg", msg))
     }
@@ -180,6 +224,7 @@ class OnlineLink(ctx: Context) {
     fun opponentPics(): List<ImageBitmap?> = (1..2).map { u -> pics.getOrNull((u + you) % 3) }
 
     fun close() {
+        Net.unlisten(netListener)
         if (closed && ws == null) return
         closed = true
         reconnecting = false
@@ -190,5 +235,5 @@ class OnlineLink(ctx: Context) {
         ws = null
     }
 
-    private companion object { const val MAX_TRIES = 12 }
+    private companion object { const val MAX_TRIES = 12; const val GIVE_UP_MS = 120_000L }
 }
