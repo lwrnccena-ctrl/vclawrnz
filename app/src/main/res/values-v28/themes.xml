@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.Tongits" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:windowFullscreen">true</item>
+        <!-- Phones with a notch or punch-hole: draw under it in landscape instead of leaving a black strip. -->
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+</resources>

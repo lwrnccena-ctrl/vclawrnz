@@ -1,5 +1,8 @@
 package com.vclwrnz.tongitstv
 
+import android.app.UiModeManager
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -47,11 +50,7 @@ class MainActivity : ComponentActivity() {
         Speech.init(this)
         CloudSave.attach(this, canApply = { vm.mode == null && vm.pendingMode == null }, onApplied = { vm.reloadFromPrefs() })
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        goFullScreen()
         setContent {
             // One screen draws everything: the main page (pick a mode) slides into the bet selection, and PLAY brings the table in.
             // Back on the table or the bet selection returns to the main page; Back on the main page leaves the app.
@@ -65,6 +64,31 @@ class MainActivity : ComponentActivity() {
                 else LoadingScreen { ready = true }
             }
         }
+    }
+
+    /** TV = the TV flavor, or any device that reports the television UI mode. Everything else is treated as a phone or tablet. */
+    private val isPhone: Boolean by lazy {
+        !BuildConfig.IS_TV && (getSystemService(UI_MODE_SERVICE) as UiModeManager).currentModeType != Configuration.UI_MODE_TYPE_TELEVISION
+    }
+
+    /** Full screen: system bars hidden, and on a phone the picture also runs under the camera notch / punch-hole instead of leaving a black strip. */
+    private fun goFullScreen() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (isPhone && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    /** The bars come back after a dialog, the keyboard, a swipe or switching apps, so full screen is applied again every time the window regains focus. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) goFullScreen()
     }
 
     /** Holding OK for ~0.6s calls FIGHT; the release is swallowed so it doesn't also click. */
