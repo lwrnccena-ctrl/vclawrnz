@@ -121,6 +121,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     var settingsOpen by remember { mutableStateOf(false) }
     var profileOpen by remember { mutableStateOf(false) }   // the full-screen profile (press your portrait in the bottom bar)
     var onlineOpen by remember { mutableStateOf(false) }    // the online waiting room
+    var tutorialOpen by remember { mutableStateOf(false) }  // the HOW TO PLAY introduction pages (on top of the main page)
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val onlineLink = Online.link
     var connecting by remember { mutableStateOf(false) }   // PLAY ONLINE pressed: the game is connecting to its server
@@ -278,8 +279,9 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
                 }
             }
             if (showHome) HomePicker(
-                active = atMenu && menuPage == 0 && !settingsOpen && !profileOpen && !onlineOpen, slide = homeV, focus = homeFocus, settingsOpen = settingsOpen,
+                active = atMenu && menuPage == 0 && !settingsOpen && !profileOpen && !onlineOpen && !tutorialOpen, slide = homeV, focus = homeFocus, settingsOpen = settingsOpen,
                 onSettings = { homeFocus = 3; settingsOpen = true },
+                onTutorial = { homeFocus = 4; tutorialOpen = true },
                 onOffline = { homeFocus = 0; menuFocus = 0; menuSub = 1; menuPage = 1 },
                 onOnline = { if (!connecting) needNet { connecting = true; Online.prepare(ctx) } },
                 coins = vm.coins, onSwap = { vm.swapCoin() },
@@ -305,7 +307,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
                 onChoose = { chosen = it },
                 onPlay = { val m = vm.pendingMode; if (m != null) vm.startMode(m, emptyList(), chosen, deal = false) },
             )
-            if ((atMenu || betting) && !settingsOpen && !profileOpen && !onlineOpen) ProfileButton { profileOpen = true }
+            if ((atMenu || betting) && !settingsOpen && !profileOpen && !onlineOpen && !tutorialOpen) ProfileButton { profileOpen = true }
             ProfileScreen(open = profileOpen && (atMenu || betting), onClose = { profileOpen = false })
             SettingsScreen(
                 open = settingsOpen && atMenu, onProfile = { settingsOpen = false; profileOpen = true }, onClose = { settingsOpen = false },
@@ -316,8 +318,10 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
                 onStart = { Online.link?.send(org.json.JSONObject().put("t", "start")) },
                 onCancel = { Online.cancel(); onlineOpen = false },
             )
+            TutorialIntro(open = tutorialOpen && atMenu, onClose = { tutorialOpen = false }, onStart = { tutorialOpen = false; vm.startTutorial() })
             for (f in s.fx.toList()) key(f.id) { FxView(f, s) }
             Banner(s)
+            TutorialCoach(vm)
             ConnectionBar(onlineLink)
             Notice(noticeText, noticeTick)
             TrialClock(vm)

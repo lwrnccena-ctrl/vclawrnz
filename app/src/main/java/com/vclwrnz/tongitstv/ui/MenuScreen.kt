@@ -274,6 +274,28 @@ private fun SettingsButton(focusRequester: FocusRequester, onOpen: () -> Unit) {
     }
 }
 
+/** Under SETTINGS on the main page: opens the HOW TO PLAY tutorial. */
+@Composable
+private fun HowToButton(focusRequester: FocusRequester, onOpen: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(16.dp)
+    Box(at(1450f, 134f, 410f, 80f)) {
+        Box(at(0f, 8f, 410f, 72f).clip(shape).background(MenuGoldDk))   // the button's edge
+        Box(
+            Modifier.size(410.dp, 72.dp)
+                .clip(shape).background(Gold)
+                .border(if (focused) 6.dp else 3.dp, if (focused) Color.White else Gold, shape)
+                .focusRequester(focusRequester)
+                .onFocusChanged { focused = it.isFocused }
+                .clickable { SoundFx.click(); onOpen() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(at(20f, 6f, 370f, 8f).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.35f)))
+            Txt("HOW TO PLAY", 32f, Ink, FontWeight.Black, spacing = 3f, center = true)
+        }
+    }
+}
+
 /** A raised slab: cast shadow, a visible edge, a glossy top and an inner bevel. The focused one lifts, hovers and glows. */
 @Composable
 private fun ModeCard(
@@ -489,19 +511,20 @@ private fun PageTile(
 @Composable
 internal fun HomePicker(
     active: Boolean, slide: () -> Float, focus: Int, settingsOpen: Boolean, onSettings: () -> Unit,
-    onOffline: () -> Unit, onOnline: () -> Unit, coins: Int = 0, onSwap: () -> Unit = {},
+    onOffline: () -> Unit, onOnline: () -> Unit, coins: Int = 0, onSwap: () -> Unit = {}, onTutorial: () -> Unit = {},
 ) {
     val density = LocalDensity.current.density
     val offlineFocus = remember { FocusRequester() }
     val onlineFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
+    val howFocus = remember { FocusRequester() }
     val hintAlpha by animateFloatAsState(if (settingsOpen) 0f else 1f, tween(200), label = "homeHint")
     val clock: State<Float> = rememberInfiniteTransition(label = "home").animateFloat(
         0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing)), label = "homeClock",
     )
     LaunchedEffect(active) {
         if (active) {
-            val target = when (focus) { 1 -> onlineFocus; 3 -> settingsFocus; else -> offlineFocus }
+            val target = when (focus) { 1 -> onlineFocus; 3 -> settingsFocus; 4 -> howFocus; else -> offlineFocus }
             repeat(10) { try { target.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) } }
         }
     }
@@ -540,6 +563,7 @@ internal fun HomePicker(
       }
       Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - slide() }) {
         SettingsButton(settingsFocus, onSettings)
+        HowToButton(howFocus, onTutorial)
         SwapButton(coins > 0, onSwap)
         Box(at(1000f, 1020f, 830f, 40f).graphicsLayer { alpha = hintAlpha }, contentAlignment = Alignment.CenterEnd) {
             Txt("D-pad or swipe: choose  ·  OK: select  ·  Back: exit", 24f, Cream, FontWeight.Medium)
