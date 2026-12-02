@@ -43,7 +43,7 @@ data class C2S(
 data class ActionDto(val k: String, val cards: List<String> = emptyList(), val card: String? = null, val target: Int = 0, val meld: Int = 0)
 
 @Serializable
-data class SeatDto(val name: String, val bot: Boolean, val here: Boolean)
+data class SeatDto(val name: String, val bot: Boolean, val here: Boolean, val pic: String? = null)   // pic: small profile picture, base64 JPEG (null = none)
 
 @Serializable
 data class EventDto(

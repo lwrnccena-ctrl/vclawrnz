@@ -152,7 +152,7 @@ class Match(
     }
 
     private suspend fun sendLobby() {
-        val list = seats.map { s -> if (s == null) SeatDto("(empty)", bot = false, here = false) else SeatDto(s.name, s.bot, s.conn != null) }
+        val list = seats.map { s -> if (s == null) SeatDto("(empty)", bot = false, here = false) else SeatDto(s.name, s.bot, s.conn != null, s.pic) }
         for (s in seats) s?.conn?.send(S2C("lobby", code = code, seats = list, you = seats.indexOf(s), mode = mode))
     }
 

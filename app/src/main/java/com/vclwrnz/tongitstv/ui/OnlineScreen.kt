@@ -8,6 +8,7 @@ import android.view.WindowManager
 import android.widget.EditText
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +29,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -236,7 +239,11 @@ private fun RadarSeat(cx: Float, cy: Float, r: Float, i: Int, seat: SeatInfo?, h
         Txt("SEARCHING", 24f, Ice, FontWeight.Bold, spacing = 4f, center = true, modifier = at(cx - 150f, cy + r + 30f, 300f))
         if (hasCode) Txt("Share the room code", 20f, Mist, FontWeight.Medium, center = true, modifier = at(cx - 150f, cy + r + 62f, 300f))
     } else {
-        Box(at(cx - r, cy - r, 2f * r, 2f * r).clip(CircleShape).background(Color(0xFF0B3B28))) { Portrait(lobbyPersona(seat!!.name, false), Modifier.fillMaxSize()) }
+        Box(at(cx - r, cy - r, 2f * r, 2f * r).clip(CircleShape).background(Color(0xFF0B3B28))) {
+            val pic = seat!!.pic   // the player's own profile picture, sent by the server
+            if (pic != null) Image(pic, seat.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
+            else Portrait(lobbyPersona(seat.name, false), Modifier.fillMaxSize())
+        }
         Box(at(cx - r, cy - r, 2f * r, 2f * r).border(4.dp, Cyan, CircleShape))
         Canvas(at(cx + r * 0.62f, cy + r * 0.62f, 40f, 40f)) {
             drawCircle(Color(0xFF4ADE80))

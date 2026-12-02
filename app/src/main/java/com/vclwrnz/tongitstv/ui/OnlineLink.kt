@@ -21,7 +21,7 @@ import okhttp3.WebSocketListener
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-class SeatInfo(val name: String, val bot: Boolean, val here: Boolean)
+class SeatInfo(val name: String, val bot: Boolean, val here: Boolean, val pic: ImageBitmap? = null)
 
 /** The one online connection you have open (phone and TV alike). Everything the lobby screen shows is state here. */
 object Online {
@@ -250,7 +250,9 @@ class OnlineLink(ctx: Context) {
                 you = o.optInt("you", you)
                 code = o.optString("code", "").ifEmpty { code }
                 val a = o.optJSONArray("seats")
-                if (a != null) seats = (0 until a.length()).map { i -> a.getJSONObject(i).let { SeatInfo(it.optString("name"), it.optBoolean("bot"), it.optBoolean("here")) } }
+                if (a != null) seats = (0 until a.length()).map { i ->
+                    a.getJSONObject(i).let { SeatInfo(it.optString("name"), it.optBoolean("bot"), it.optBoolean("here"), lobbyPic(it.optString("pic", ""))) }
+                }
                 status = if (seats.count { it.name != "(empty)" } < 3) "Waiting for players..." else "Starting..."
             }
             "start" -> {
@@ -273,6 +275,18 @@ class OnlineLink(ctx: Context) {
     }
 
     fun send(o: JSONObject) { ws?.send(o.toString()) }
+
+    // A lobby picture arrives with every lobby message; each one is decoded only once (kept by its text).
+    private val picCache = HashMap<String, ImageBitmap?>()
+    private fun lobbyPic(b64: String): ImageBitmap? {
+        if (b64.isEmpty()) return null
+        return picCache.getOrPut(b64) {
+            try {
+                val b = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap()
+            } catch (_: Exception) { null }
+        }
+    }
 
     /** The two other players' names, turned so they sit to your right and left (seat 1, then seat 2 on screen). */
     fun opponentNames(): List<String> = (1..2).map { u -> names.getOrNull((u + you) % 3) ?: "Player" }
