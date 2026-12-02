@@ -43,7 +43,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.State
 import androidx.compose.ui.geometry.Offset
@@ -78,24 +82,12 @@ private val Ice = Color(0xFFBFE9FF)
 private val Cyan = Color(0xFF3FC8FF)
 private val Steel = Color(0xFF2E78C7)
 private val Mist = Color(0xFF8FB8DC)
-private const val SLANT = 0.12f
-
-/** Every panel of the lobby leans to the right, like the hero panels of a battle lobby. */
-private val SlantShape = GenericShape { s, _ ->
-    val k = s.width * SLANT
-    moveTo(k, 0f); lineTo(s.width, 0f); lineTo(s.width - k, s.height); lineTo(0f, s.height); close()
-}
-
-private fun slantOf(w: Float, h: Float): Path = Path().apply {
-    val k = w * SLANT
-    moveTo(k, 0f); lineTo(w, 0f); lineTo(w - k, h); lineTo(0f, h); close()
-}
-
 /**
- * The waiting room, laid out like a battle lobby: a navy stage with light beams, the mode and the room code at the top, three
- * hero panels standing on glowing platforms (you in the middle and a little bigger; an empty seat is a "+" INVITE panel with a
- * searching ring), a name banner under each hero, LEAVE at the bottom left and a big orange START at the bottom right (host).
- * The table opens by itself when the server deals.
+ * The waiting room, laid out like a matchmaking radar: a deep navy stage with gold rings that pulse outward from you and a beam
+ * that sweeps round (both stay still on LOW graphics). You are the big portrait in the middle; the other seats sit on the lower
+ * left and right, each a portrait with a name or a dashed "searching" circle with a blinking gold ring. The mode is at the top
+ * left, the room code at the top right, LEAVE at the bottom left and a gold START at the bottom right (host); the bar under the
+ * status fills as seats are taken. The table opens by itself when the server deals.
  */
 @Composable
 internal fun OnlineScreen(open: Boolean, link: OnlineLink?, onStart: () -> Unit, onCancel: () -> Unit) {
@@ -105,13 +97,19 @@ internal fun OnlineScreen(open: Boolean, link: OnlineLink?, onStart: () -> Unit,
     LaunchedEffect(open) {
         if (open) repeat(10) { try { first.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) } }
     }
-    // Low graphics: the glow and the searching ring stay still. Both values are only READ while drawing, so nothing recomposes per frame.
+    // Low graphics: the rings, the beam and the blinking all stay still. Every value is only READ while drawing, so nothing recomposes per frame.
     val low = GameSettings.lowGraphics
     val pulseS: State<Float> = if (low) remember { mutableStateOf(0.7f) } else rememberInfiniteTransition(label = "lobbyPulse").animateFloat(
-        0.3f, 1f, infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "lobbyPulseT",
+        0.15f, 1f, infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "lobbyPulseT",
     )
     val spinS: State<Float> = if (low) remember { mutableStateOf(0f) } else rememberInfiniteTransition(label = "lobbySpin").animateFloat(
         0f, 360f, infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart), label = "lobbySpinT",
+    )
+    val ringS: State<Float> = if (low) remember { mutableStateOf(0f) } else rememberInfiniteTransition(label = "radarRings").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(3000, easing = LinearEasing), RepeatMode.Restart), label = "radarRingsT",
+    )
+    val sweepS: State<Float> = if (low) remember { mutableStateOf(0f) } else rememberInfiniteTransition(label = "radarSweep").animateFloat(
+        0f, 360f, infiniteRepeatable(tween(4000, easing = LinearEasing), RepeatMode.Restart), label = "radarSweepT",
     )
     val code = link?.code
     val host = link != null && link.you == 0 && code != null && link.error == null
@@ -119,19 +117,22 @@ internal fun OnlineScreen(open: Boolean, link: OnlineLink?, onStart: () -> Unit,
     val n = if (seats.isEmpty()) 3 else seats.size
     val here = seats.count { it.name != "(empty)" }
     val youIdx = link?.you ?: -1
-    // With three seats you stand in the middle and the others on either side.
-    val order: List<Int> = if (n == 3 && youIdx in 0..2) { val o = (0 until 3).filter { it != youIdx }; listOf(o[0], youIdx, o[1]) } else (0 until n).toList()
+    val mine = if (youIdx in 0 until n) youIdx else 0
+    val others = (0 until n).filter { it != mine }
+    val title = if (code == null) "CREATING ROOM..." else if (here >= n) "ALL PLAYERS HERE" else "FINDING PLAYERS"
+    val youName = seats.getOrNull(mine)?.name?.takeIf { it != "(empty)" } ?: "YOU"
     Box(
         Modifier.fillMaxSize().graphicsLayer { alpha = fade }
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
-        LobbyBackdrop()
-        // ---- top: the mode on the left, the room code on the right
+        RadarStage(low, ringS, sweepS)
+        // ---- top: the mode on the left, the title in the middle, the room code on the right
         Txt("ONLINE", 22f, Color(0xFF7FD4FF), FontWeight.Bold, spacing = 10f, modifier = at(96f, 36f))
         Txt(onlineModeTitle(link?.mode), 58f, Color.White, FontWeight.Black, spacing = 4f, modifier = at(96f, 62f))
         Box(at(96f, 134f, 200f, 5f).background(Gold))
-        Box(at(1380f, 34f, 440f, 84f).clip(SlantShape).background(Color(0xCC0B1E3F))) {
-            Canvas(Modifier.fillMaxSize()) { drawPath(slantOf(size.width, size.height), Steel, style = Stroke(3.dp.toPx())) }
+        Txt(title, 56f, Gold, FontWeight.Black, serif = true, spacing = 8f, center = true, modifier = at(480f, 52f, 960f))
+        Box(at(1380f, 34f, 440f, 84f).clip(RoundedCornerShape(20.dp)).background(Color(0xCC081327))) {
+            Canvas(Modifier.fillMaxSize()) { drawRoundRect(Gold.copy(alpha = 0.65f), cornerRadius = CornerRadius(20.dp.toPx()), style = Stroke(3.dp.toPx())) }
             if (code != null) {
                 Txt("ROOM CODE", 20f, Ice, FontWeight.Medium, spacing = 8f, center = true, modifier = at(0f, 8f, 440f).padding(start = 8.dp))
                 Txt(code, 44f, Gold, FontWeight.Black, spacing = 14f, center = true, modifier = at(0f, 32f, 440f).padding(start = 14.dp))
@@ -140,43 +141,66 @@ internal fun OnlineScreen(open: Boolean, link: OnlineLink?, onStart: () -> Unit,
             }
         }
 
-        // ---- the heroes
-        for (p in order.indices) {
-            val i = order[p]
-            val big = n == 3 && p == 1
-            val w = if (n == 3) (if (big) 520f else 440f) else 420f
-            val h = if (n == 3) (if (big) 700f else 620f) else 620f
-            val x = if (n == 3) (if (p == 0) 200f else if (p == 1) 700f else 1280f) else (1920f - (n * 420f + (n - 1) * 60f)) / 2f + p * 480f
-            LobbySlot(x, if (big) 150f else 210f, w, h, i, seats.getOrNull(i), youIdx == i, code != null, pulseS, spinS)
+        // ---- the other seats on the lower left and right of the ring (more than two spread out along the bottom arc)
+        val m = others.size
+        val angles: List<Float> = when (m) { 0 -> emptyList(); 1 -> listOf(90f); 2 -> listOf(150f, 30f); else -> List(m) { 160f - it * (140f / (m - 1)) } }
+        for (k in others.indices) {
+            val a = Math.toRadians(angles[k].toDouble())
+            val cx = 960f + 285f * Math.cos(a).toFloat()
+            val cy = 540f + 285f * Math.sin(a).toFloat()
+            RadarSeat(cx, cy, 75f, others[k], seats.getOrNull(others[k]), code != null, pulseS, spinS)
         }
 
-        // ---- bottom: LEAVE, the status, START (host)
+        // ---- you, in the middle of the radar
+        val ry = 100f
+        Box(at(960f - ry, 540f - ry, 2f * ry, 2f * ry).clip(CircleShape).background(Color(0xFF0B3B28))) { Portrait(YOU, Modifier.fillMaxSize()) }
+        Canvas(at(960f - ry, 540f - ry, 2f * ry, 2f * ry)) {
+            drawCircle(Gold.copy(alpha = 0.55f + 0.45f * pulseS.value), size.minDimension / 2f - 3.dp.toPx(), style = Stroke(6.dp.toPx()))
+        }
+        Txt(youName, 36f, Gold, FontWeight.Black, center = true, modifier = at(960f - 140f, 540f + ry + 14f, 280f))
+        Txt(if (youIdx == 0) "YOU  ·  HOST" else "YOU", 22f, Ice, FontWeight.Bold, spacing = 2f, center = true, modifier = at(960f - 140f, 540f + ry + 60f, 280f))
+
+        // ---- bottom: LEAVE, the status, how many seats are taken, START (host)
         OnlineButton("LEAVE", at(96f, 888f, 300f, 96f), first, false, onCancel)
-        Txt(link?.error ?: link?.status ?: "", 30f, if (link?.error != null) Color(0xFFF09595) else Color.White, FontWeight.Bold, center = true, modifier = at(560f, 896f, 800f))
-        Txt(if (host) "$here / $n players" else "$here / $n players  ·  the game starts by itself", 24f, Cyan, FontWeight.Medium, center = true, modifier = at(460f, 944f, 1000f))
+        Txt(link?.error ?: link?.status ?: "", 30f, if (link?.error != null) Color(0xFFF09595) else Color.White, FontWeight.Bold, center = true, modifier = at(560f, 880f, 800f))
+        Txt(if (host) "$here / $n players" else "$here / $n players  ·  the game starts by itself", 24f, Cyan, FontWeight.Medium, center = true, modifier = at(460f, 928f, 1000f))
+        Box(at(660f, 984f, 600f, 10f).clip(RoundedCornerShape(5.dp)).background(Color(0x26FFFFFF))) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(if (n > 0) (here.toFloat() / n).coerceIn(0f, 1f) else 0f).background(Gold))
+        }
         if (host) OnlineButton("START", at(1360f, 860f, 464f, 132f), null, true, onStart, sub = "fills empty seats with bots")
-        else Box(at(1360f, 884f, 464f, 100f).clip(SlantShape).background(Color(0x990B1E3F))) {
-            Canvas(Modifier.fillMaxSize()) { drawPath(slantOf(size.width, size.height), Steel.copy(alpha = 0.7f), style = Stroke(3.dp.toPx())) }
+        else Box(at(1360f, 884f, 464f, 100f).clip(RoundedCornerShape(50)).background(Color(0x990B1E3F))) {
+            Canvas(Modifier.fillMaxSize()) { drawRoundRect(Gold.copy(alpha = 0.5f), cornerRadius = CornerRadius(size.height / 2f), style = Stroke(3.dp.toPx())) }
             Txt("WAITING FOR HOST", 32f, Ice, FontWeight.Black, spacing = 3f, center = true, modifier = at(0f, 32f, 464f))
         }
     }
 }
 
-/** The stage: a navy fade, slanted beams of light, a cold glow behind the heroes and a dark floor at the bottom. Drawn once, nothing moves. */
+/** The stage: a deep navy fade, gold rings that pulse outward from the middle and a beam that sweeps round. Drawn past both sides of the 1920-wide design so wide phones show no bars. */
 @Composable
-private fun LobbyBackdrop() {
+private fun RadarStage(low: Boolean, ringS: State<Float>, sweepS: State<Float>) {
     Canvas(Modifier.fillMaxSize()) {
+        val k = 1.dp.toPx()
         val w = size.width
         val h = size.height
-        drawRect(Brush.verticalGradient(listOf(Color(0xFF0A1633), Color(0xFF0C2A5E), Color(0xFF06101F))))
-        for (k in 0 until 3) {
-            val x = w * (0.05f + k * 0.32f)
-            val beam = Path().apply { moveTo(x + w * 0.14f, 0f); lineTo(x + w * 0.20f, 0f); lineTo(x - h * 0.30f, h); lineTo(x - h * 0.50f, h); close() }
-            drawPath(beam, Cyan.copy(alpha = 0.07f))
+        val ext = 1400.dp.toPx()
+        drawRect(
+            Brush.radialGradient(listOf(Color(0xFF0F3550), Color(0xFF05121C)), center = Offset(w / 2f, h * 0.52f), radius = w * 0.62f),
+            topLeft = Offset(-ext, 0f), size = Size(w + 2f * ext, h),
+        )
+        val c = Offset(960f * k, 540f * k)
+        val rMax = 390f * k
+        if (low) {
+            drawCircle(Gold.copy(alpha = 0.28f), rMax * 0.5f, c, style = Stroke(2f * k))
+            drawCircle(Gold.copy(alpha = 0.16f), rMax * 0.75f, c, style = Stroke(2f * k))
+        } else {
+            for (j in 0 until 3) {
+                val p = (ringS.value + j / 3f) % 1f
+                drawCircle(Gold.copy(alpha = 0.7f * (1f - p)), rMax * (0.34f + 0.66f * p), c, style = Stroke(3f * k))
+            }
+            rotate(sweepS.value, c) {
+                drawCircle(Brush.sweepGradient(0f to Color.Transparent, 0.78f to Color.Transparent, 1f to Gold.copy(alpha = 0.38f), center = c), rMax, c)
+            }
         }
-        val c = Offset(w / 2f, h * 0.45f)
-        drawCircle(Brush.radialGradient(listOf(Color(0x553FC8FF), Color.Transparent), center = c, radius = w * 0.40f), radius = w * 0.40f, center = c)
-        drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0xDD030812)), startY = h * 0.72f, endY = h))
     }
 }
 
@@ -192,112 +216,57 @@ private fun lobbyPersona(name: String, you: Boolean): Persona {
 }
 
 /**
- * One seat: the hero (portrait in a slanted panel) standing on a glowing platform with a name banner at its feet; you get a pulsing
- * gold outline. An empty seat is a faint panel with a "+" INVITE circle and a searching ring.
+ * One of the other seats: a round portrait with a cyan outline, a green tick, the name and the role under it; an empty seat is a
+ * dashed circle with a searching arc, a blinking gold ring and "SEARCHING" under it.
  */
 @Composable
-private fun LobbySlot(
-    x: Float, y: Float, w: Float, h: Float, i: Int, seat: SeatInfo?, you: Boolean, hasCode: Boolean,
-    pulseS: State<Float>, spinS: State<Float>,
-) {
+private fun RadarSeat(cx: Float, cy: Float, r: Float, i: Int, seat: SeatInfo?, hasCode: Boolean, pulseS: State<Float>, spinS: State<Float>) {
     val empty = seat == null || seat.name == "(empty)"
-    val bannerH = 96f
-    val ph = h - bannerH + 24f      // the portrait runs a little behind the name banner
-    Box(at(x, y, w, h)) {
-        Canvas(Modifier.fillMaxSize()) {
-            val c = Offset(size.width / 2f, size.height * 0.97f)
-            drawOval(
-                Brush.radialGradient(listOf(Color(0x883FC8FF), Color.Transparent), center = c, radius = size.width * 0.5f),
-                topLeft = Offset(size.width * 0.02f, size.height * 0.93f), size = Size(size.width * 0.96f, size.height * 0.08f),
-            )
+    if (empty) {
+        val box = 2f * (r + 20f)
+        Canvas(at(cx - box / 2f, cy - box / 2f, box, box)) {
+            val k = 1.dp.toPx()
+            val c = Offset(size.width / 2f, size.height / 2f)
+            drawCircle(Gold.copy(alpha = 0.15f + 0.85f * pulseS.value), (r + 12f) * k, c, style = Stroke(2f * k))
+            drawCircle(Color(0x59000000), r * k, c)
+            drawCircle(Ice.copy(alpha = 0.7f), r * k, c, style = Stroke(3f * k, pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f * k, 10f * k))))
+            drawArc(Cyan, spinS.value, 80f, false, Offset(c.x - r * k, c.y - r * k), Size(2f * r * k, 2f * r * k), style = Stroke(5f * k, cap = StrokeCap.Round))
         }
-        Box(
-            at(0f, 0f, w, ph).clip(SlantShape).background(
-                if (empty) Brush.verticalGradient(listOf(Color(0x381E5AA8), Color(0x380A1A3A)))
-                else Brush.verticalGradient(listOf(Color(0xFF1B4F94), Color(0xFF0B1E3F)))
-            )
-        ) {
-            if (seat != null && !empty) {
-                Portrait(lobbyPersona(seat.name, you), Modifier.fillMaxSize())
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Color(0xCC081327)))))
-            }
+        Txt("...", 54f, Ice, FontWeight.Black, center = true, modifier = at(cx - r, cy - 38f, 2f * r))
+        Txt("SEARCHING", 24f, Ice, FontWeight.Bold, spacing = 4f, center = true, modifier = at(cx - 150f, cy + r + 30f, 300f))
+        if (hasCode) Txt("Share the room code", 20f, Mist, FontWeight.Medium, center = true, modifier = at(cx - 150f, cy + r + 62f, 300f))
+    } else {
+        Box(at(cx - r, cy - r, 2f * r, 2f * r).clip(CircleShape).background(Color(0xFF0B3B28))) { Portrait(lobbyPersona(seat!!.name, false), Modifier.fillMaxSize()) }
+        Box(at(cx - r, cy - r, 2f * r, 2f * r).border(4.dp, Cyan, CircleShape))
+        Canvas(at(cx + r * 0.62f, cy + r * 0.62f, 40f, 40f)) {
+            drawCircle(Color(0xFF4ADE80))
+            drawLine(Color(0xFF052E16), Offset(size.width * 0.27f, size.height * 0.52f), Offset(size.width * 0.44f, size.height * 0.68f), 5.dp.toPx(), StrokeCap.Round)
+            drawLine(Color(0xFF052E16), Offset(size.width * 0.44f, size.height * 0.68f), Offset(size.width * 0.74f, size.height * 0.34f), 5.dp.toPx(), StrokeCap.Round)
         }
-        Canvas(Modifier.fillMaxSize()) {
-            val p = pulseS.value
-            val wPx = size.width
-            val hPx = ph.dp.toPx()
-            if (empty) {
-                drawPath(slantOf(wPx, hPx), Steel.copy(alpha = 0.35f + 0.4f * p), style = Stroke(4.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(28f, 18f))))
-                val r = wPx * 0.15f
-                val mid = Offset(wPx / 2f, hPx * 0.42f)
-                drawCircle(Steel.copy(alpha = 0.45f), r, mid, style = Stroke(8f))
-                drawArc(Cyan, spinS.value, 90f, false, Offset(mid.x - r, mid.y - r), Size(2f * r, 2f * r), style = Stroke(8f, cap = StrokeCap.Round))
-                val a = r * 0.45f
-                drawLine(Ice, Offset(mid.x - a, mid.y), Offset(mid.x + a, mid.y), 8f, StrokeCap.Round)
-                drawLine(Ice, Offset(mid.x, mid.y - a), Offset(mid.x, mid.y + a), 8f, StrokeCap.Round)
-            } else if (you) {
-                drawPath(slantOf(wPx, hPx), Gold.copy(alpha = 0.6f + 0.4f * p), style = Stroke(5.dp.toPx()))
-            } else {
-                drawPath(slantOf(wPx, hPx), Cyan.copy(alpha = 0.8f), style = Stroke(3.dp.toPx()))
-            }
-        }
-        if (empty) {
-            val ty = ph * 0.42f + w * 0.15f + 30f
-            Txt("INVITE", 32f, Ice, FontWeight.Black, spacing = 6f, center = true, modifier = at(0f, ty, w).padding(start = 6.dp))
-            if (hasCode) Txt("Share the room code", 22f, Mist, FontWeight.Medium, center = true, modifier = at(0f, ty + 46f, w))
-        }
-        // The name banner.
-        val bw = w * 0.9f
-        Box(at(w * 0.05f, h - bannerH, bw, bannerH).clip(SlantShape).background(Brush.verticalGradient(listOf(Color(0xFF123566), Color(0xFF091A38))))) {
-            Canvas(Modifier.fillMaxSize()) {
-                drawPath(slantOf(size.width, size.height), if (you) Gold else if (empty) Steel.copy(alpha = 0.5f) else Steel, style = Stroke(3.dp.toPx()))
-            }
-            Canvas(at(34f, 18f, 60f, 60f)) {
-                val r = size.width / 2f
-                val c = Offset(r, r)
-                val u = floatArrayOf(0.866f, 0.5f, 0f, 1f, -0.866f, 0.5f, -0.866f, -0.5f, 0f, -1f, 0.866f, -0.5f)
-                val hex = Path().apply {
-                    for (k in 0 until 6) { val px = c.x + u[k * 2] * r; val py = c.y + u[k * 2 + 1] * r; if (k == 0) moveTo(px, py) else lineTo(px, py) }
-                    close()
-                }
-                drawPath(hex, if (empty) Color(0xFF3A5B8C) else Gold)
-            }
-            Txt("P${i + 1}", 24f, if (empty) Ice else Color(0xFF2B1A00), FontWeight.Black, center = true, modifier = at(34f, 33f, 60f))
-            if (seat != null && !empty) {
-                val tags = buildList { if (you) add("YOU"); if (i == 0) add("HOST"); if (seat.bot) add("BOT") }.joinToString("  ·  ").ifEmpty { "PLAYER" }
-                Txt(seat.name, 36f, Color.White, FontWeight.Black, modifier = at(112f, 10f))
-                Txt(tags, 22f, if (you) Gold else Ice, FontWeight.Bold, spacing = 1f, modifier = at(112f, 56f))
-                Canvas(at(bw - 100f, 14f, 44f, 44f)) {
-                    drawCircle(Color(0xFF4ADE80))
-                    drawLine(Color(0xFF052E16), Offset(size.width * 0.27f, size.height * 0.52f), Offset(size.width * 0.44f, size.height * 0.68f), 6f, StrokeCap.Round)
-                    drawLine(Color(0xFF052E16), Offset(size.width * 0.44f, size.height * 0.68f), Offset(size.width * 0.74f, size.height * 0.34f), 6f, StrokeCap.Round)
-                }
-            } else {
-                Txt("Waiting...", 34f, Mist, FontWeight.Bold, modifier = at(112f, 10f))
-                Txt("Seat ${i + 1}", 22f, Mist, FontWeight.Medium, modifier = at(112f, 56f))
-            }
-        }
+        Txt(seat!!.name, 32f, Color.White, FontWeight.Black, center = true, modifier = at(cx - 150f, cy + r + 14f, 300f))
+        val tags = buildList { if (i == 0) add("HOST"); if (seat.bot) add("BOT") }.joinToString("  ·  ").ifEmpty { "PLAYER" }
+        Txt(tags, 20f, Ice, FontWeight.Bold, spacing = 2f, center = true, modifier = at(cx - 150f, cy + r + 54f, 300f))
     }
 }
 
 @Composable
 private fun OnlineButton(text: String, modifier: Modifier, requester: FocusRequester?, primary: Boolean, onClick: () -> Unit, sub: String? = null) {
     var focused by remember { mutableStateOf(false) }
-    val fill = if (primary) Brush.verticalGradient(listOf(Color(0xFFFFD36B), Color(0xFFE08A12)))
-    else Brush.verticalGradient(listOf(Color(0xFF123566), Color(0xFF091A38)))
-    val edge = if (focused) Color.White else if (primary) Color(0xFFFFD36B) else Steel
+    val fill = if (primary) Brush.verticalGradient(listOf(Color(0xFFF3D98A), Color(0xFFC99A2E)))
+    else Brush.verticalGradient(listOf(Color(0x990B1E3F), Color(0x99091A38)))
+    val edge = if (focused) Color.White else Gold
     val line = if (focused) 8.dp else 3.dp
     Box(
-        modifier.clip(SlantShape).background(fill)
+        modifier.clip(RoundedCornerShape(50)).background(fill)
             .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable { SoundFx.click(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.fillMaxSize()) { drawPath(slantOf(size.width, size.height), edge, style = Stroke(line.toPx())) }
+        Canvas(Modifier.fillMaxSize()) { drawRoundRect(edge, cornerRadius = CornerRadius(size.height / 2f), style = Stroke(line.toPx())) }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Txt(text, if (primary) 58f else 38f, if (primary) Color(0xFF3A1E00) else Color.White, FontWeight.Black, spacing = 3f, center = true)
-            if (sub != null) Txt(sub, 20f, Color(0xFF5A3300), FontWeight.Bold, center = true)
+            Txt(text, if (primary) 58f else 38f, if (primary) Color(0xFF2A1A05) else Gold, FontWeight.Black, spacing = 3f, center = true)
+            if (sub != null) Txt(sub, 20f, Color(0xFF4A3205), FontWeight.Bold, center = true)
         }
     }
 }
