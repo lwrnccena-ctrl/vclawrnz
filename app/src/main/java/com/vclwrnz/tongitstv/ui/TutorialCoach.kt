@@ -1,6 +1,12 @@
 package com.vclwrnz.tongitstv.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -106,6 +112,7 @@ internal fun TutorialIntro(open: Boolean, onClose: () -> Unit, onStart: () -> Un
     val joker = rememberTileArt("tile_joker")
     val time = rememberTileArt("tile_time")
     LaunchedEffect(open) { if (open) page = 0 }
+    val pulse = rememberInfiniteTransition(label = "tapHint").animateFloat(0.35f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "tapHintA")
     LaunchedEffect(open, page) {
         if (open) repeat(10) { try { focus.requestFocus(); return@LaunchedEffect } catch (_: Exception) { delay(50) } }
     }
@@ -115,11 +122,13 @@ internal fun TutorialIntro(open: Boolean, onClose: () -> Unit, onStart: () -> Un
     fun pic(bmp: androidx.compose.ui.graphics.ImageBitmap?, x: Float, y: Float, w: Float, h: Float) {
         if (bmp != null) Image(bmp, null, Modifier.offset(x.dp, y.dp).size(w.dp, h.dp), contentScale = ContentScale.Fit)
     }
-    Box(
-        Modifier.zIndex(300f).fillMaxSize().background(Color(0xF20B0409))
-            .focusRequester(focus)
-            .clickable { SoundFx.click(); if (page < 2) page++ else onStart() },
-    ) {
+    Box(Modifier.zIndex(300f).fillMaxSize()) {
+        // The dark cover runs past both sides of the 1920 design, so no strip of the page behind it shows on wide phones.
+        Box(
+            at(-1400f, 0f, 4720f, 1080f).background(Color(0xF20B0409))
+                .focusRequester(focus)
+                .clickable { SoundFx.click(); if (page < 2) page++ else onStart() },
+        )
         Txt("HOW TO PLAY", 28f, Color(0xFFE0A030), FontWeight.Bold, spacing = 6f, center = true, modifier = at(0f, 54f, 1920f))
         when (page) {
             0 -> {
@@ -150,8 +159,49 @@ internal fun TutorialIntro(open: Boolean, onClose: () -> Unit, onStart: () -> Un
             }
         }
         Txt(
+            if (page < 2) "TAP ANYWHERE  or  press OK  ▶" else "TAP  or  press OK  ▶  START PRACTICE",
+            34f, Gold, FontWeight.Black, center = true, modifier = at(0f, 905f, 1920f).alpha(pulse.value),
+        )
+        Txt(
             "${page + 1} / 3   ·   " + (if (page < 2) "OK: next" else "OK: START PRACTICE") + "   ·   Back: " + (if (page > 0) "previous" else "close"),
             26f, Cream, FontWeight.Medium, center = true, modifier = at(0f, 990f, 1920f),
         )
     }
+}
+
+/** Points at the button to press next: a pulsing ring around it and a label above it, worked out from the same table state as the coach text. */
+@Composable
+internal fun TutorialPointer(vm: TableViewModel) {
+    val s = vm.state
+    val pulse = rememberInfiniteTransition(label = "pointer").animateFloat(0f, 1f, infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "pointerA")
+    if (!s.tutorial || vm.mode == null) return
+    val me = s.human
+    val myTurn = s.turn == me && s.result == null && s.challenge == null && s.revealed
+    if (!myTurn) return
+    val mine = s.handOf(me).map { it.card }
+    val sel = s.selected.toList()
+    val fitsTable: (com.vclwrnz.tongitstv.game.Card) -> Boolean = { c -> s.melds.any { ml -> ml.any { m -> Meld.isValid(m.cards + c) } } }
+    val pick: Triple<Float, String, String>? = when {
+        s.phase == Phase.DRAW -> Triple(820f, "2", "DRAW")
+        sel.isEmpty() -> when {
+            meldCandidates(mine).any { m -> m.none { it.isJoker } } -> Triple(1230f, "4", "MELD")
+            mine.any(fitsTable) -> Triple(1435f, "5", "SAPAW")
+            else -> Triple(1640f, "6", "DISCARD")
+        }
+        sel.size >= 3 && Meld.isValid(sel) -> Triple(1230f, "4", "MELD")
+        sel.size == 1 && fitsTable(sel[0]) -> Triple(1435f, "5", "SAPAW")
+        sel.size == 1 -> Triple(1640f, "6", "DISCARD")
+        else -> null
+    }
+    val (bx, num, name) = pick ?: return
+    val first = sel.isEmpty() && s.phase != Phase.DRAW
+    val text = (if (first) "SELECT CARDS, THEN PRESS " else "PRESS ") + "$num · $name"
+    val w = 640f
+    val left = minOf(bx + 95f - w / 2f, 1920f - w - 10f)
+    val shape = RoundedCornerShape(30.dp)
+    val p = pulse.value
+    Box(at(bx - 10f, 1000f, 210f, 80f).zIndex(255f).border((3f + 4f * p).dp, Gold.copy(alpha = 0.5f + 0.5f * p), shape))
+    Box(at(left, 925f, w, 46f).zIndex(255f).clip(shape).background(Color(0xEE0B0409)).border(2.dp, Gold, shape))
+    Txt(text, 26f, Gold, FontWeight.Black, center = true, modifier = at(left, 932f, w).zIndex(256f))
+    Txt("▼", 34f, Gold, FontWeight.Black, center = true, modifier = at(bx + 55f, 968f + 8f * p, 80f).zIndex(256f))
 }

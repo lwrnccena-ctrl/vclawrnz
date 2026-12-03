@@ -134,13 +134,13 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     LaunchedEffect(onlineLink?.started) {
         if (onlineLink != null && onlineLink.started && vm.mode == null) { vm.startOnline(onlineLink); onlineOpen = false }
     }
-    // First launch: the practice table starts by itself, no button needed. HOW TO PLAY still replays it; Back leaves the table.
+    // First launch: the HOW TO PLAY pages open by themselves (OK or tap goes on; the last page starts the practice table). The HOW TO PLAY button replays them.
     LaunchedEffect(Unit) {
         val sp = ctx.getSharedPreferences("tongits", android.content.Context.MODE_PRIVATE)
-        if (!sp.getBoolean("demo_seen", false) && vm.mode == null && vm.pendingMode == null) {
-            sp.edit().putBoolean("demo_seen", true).apply()
+        if (!sp.getBoolean("intro_seen", false) && vm.mode == null && vm.pendingMode == null) {
+            sp.edit().putBoolean("intro_seen", true).apply()
             delay(600)
-            if (vm.mode == null && vm.pendingMode == null) vm.startTutorial()
+            if (vm.mode == null && vm.pendingMode == null) tutorialOpen = true
         }
     }
     val reveal = remember { Animatable(if (vm.mode != null && vm.pendingMode == null) 1f else 0f) }
@@ -210,8 +210,8 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     BackHandler(enabled = connecting) { Online.cancel(); connecting = false }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF080506))) {
         val scale = minOf(maxWidth.value / 1920f, maxHeight.value / 1080f)
-        // Wide phones: stretch the picture sideways a little (at most 12%) so it fills more of the screen without looking squashed.
-        val stretch = minOf(1.12f, maxOf(1f, (maxWidth.value / maxHeight.value) / (1920f / 1080f)))
+        // Wide phones: stretch the picture sideways (up to 30%) so it fills the whole screen.
+        val stretch = minOf(1.3f, maxOf(1f, (maxWidth.value / maxHeight.value) / (1920f / 1080f)))
         Box(
             Modifier.align(Alignment.Center).requiredSize(1920.dp, 1080.dp)
                 .graphicsLayer { scaleX = scale * stretch; scaleY = scale }
@@ -333,6 +333,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
             for (f in s.fx.toList()) key(f.id) { FxView(f, s) }
             Banner(s)
             TutorialCoach(vm)
+            TutorialPointer(vm)
             ConnectionBar(onlineLink)
             Notice(noticeText, noticeTick)
             TrialClock(vm)
