@@ -134,6 +134,15 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     LaunchedEffect(onlineLink?.started) {
         if (onlineLink != null && onlineLink.started && vm.mode == null) { vm.startOnline(onlineLink); onlineOpen = false }
     }
+    // First launch: the practice table starts by itself, no button needed. HOW TO PLAY still replays it; Back leaves the table.
+    LaunchedEffect(Unit) {
+        val sp = ctx.getSharedPreferences("tongits", android.content.Context.MODE_PRIVATE)
+        if (!sp.getBoolean("demo_seen", false) && vm.mode == null && vm.pendingMode == null) {
+            sp.edit().putBoolean("demo_seen", true).apply()
+            delay(600)
+            if (vm.mode == null && vm.pendingMode == null) vm.startTutorial()
+        }
+    }
     val reveal = remember { Animatable(if (vm.mode != null && vm.pendingMode == null) 1f else 0f) }
     val t: () -> Float = remember { { reveal.value } }
     val slide = remember { Animatable(if (atMenu) 0f else 1f) }
@@ -201,9 +210,11 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     BackHandler(enabled = connecting) { Online.cancel(); connecting = false }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF080506))) {
         val scale = minOf(maxWidth.value / 1920f, maxHeight.value / 1080f)
+        // Wide phones: stretch the picture sideways a little (at most 12%) so it fills more of the screen without looking squashed.
+        val stretch = minOf(1.12f, maxOf(1f, (maxWidth.value / maxHeight.value) / (1920f / 1080f)))
         Box(
             Modifier.align(Alignment.Center).requiredSize(1920.dp, 1080.dp)
-                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .graphicsLayer { scaleX = scale * stretch; scaleY = scale }
         ) {
             // While any overlay is open, nothing underneath can take D-pad focus.
             val locked = betting || atMenu || s.result != null || s.challenge != null || s.coverStake > 0 || s.showDumped || s.sapawChoice != null || s.meldChoice != null || s.viewing || s.showDeck || s.countingCards
@@ -278,7 +289,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
                 }
                 }
             }
-            if (showHome) HomePicker(
+            if (showHome && vm.mode == null) HomePicker(
                 active = atMenu && menuPage == 0 && !settingsOpen && !profileOpen && !onlineOpen && !tutorialOpen, slide = homeV, focus = homeFocus, settingsOpen = settingsOpen,
                 onSettings = { homeFocus = 3; settingsOpen = true },
                 onTutorial = { homeFocus = 4; tutorialOpen = true },
