@@ -530,6 +530,8 @@ internal fun HomePicker(
     }
     Box(Modifier.fillMaxSize().focusProperties { canFocus = active }) {
       Box(Modifier.fillMaxSize().graphicsLayer { translationX = -slide() * SLIDE_DIST * density }) {
+        // The mascot peeks over the top of PLAY OFFLINE; the tiles are drawn after her, so they cover her bottom edge.
+        AnimeMascot(300f, 6f)
         ScatterCard(clock, 55f, 285f, -14f, 2, 0.00f, Card(Rank.KING, Suit.DIAMONDS))
         ScatterCard(clock, 45f, 755f, -8f, 2, 0.70f, Card(Rank.ACE, Suit.HEARTS))
         ScatterCard(clock, 1745f, 290f, 13f, 2, 0.50f, Card(Rank.NINE, Suit.HEARTS))
