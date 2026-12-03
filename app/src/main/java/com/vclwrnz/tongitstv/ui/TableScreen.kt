@@ -210,8 +210,8 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
     BackHandler(enabled = connecting) { Online.cancel(); connecting = false }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF080506))) {
         val scale = minOf(maxWidth.value / 1920f, maxHeight.value / 1080f)
-        // Wide phones: stretch the picture sideways (up to 30%) so it fills the whole screen.
-        val stretch = minOf(1.3f, maxOf(1f, (maxWidth.value / maxHeight.value) / (1920f / 1080f)))
+        // No stretching: wide screens keep the 16:9 picture; the side areas are filled with matching decoration (SideMarquee, SideScatter, Backdrop).
+        val stretch = 1f
         Box(
             Modifier.align(Alignment.Center).requiredSize(1920.dp, 1080.dp)
                 .graphicsLayer { scaleX = scale * stretch; scaleY = scale }
@@ -220,6 +220,7 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
             val locked = betting || atMenu || s.result != null || s.challenge != null || s.coverStake > 0 || s.showDumped || s.sapawChoice != null || s.meldChoice != null || s.viewing || s.showDeck || s.countingCards
             Box(Modifier.fillMaxSize().focusProperties { canFocus = !locked }) {
                 Backdrop(s, vm.mode, if (atMenu) 100 else if (betting) chosen else s.stake, t, slideV)
+                SideScatter(atMenu || betting)
                 if (!s.viewing) SlotPadLayer(t)   // under the cards, so the dumped card shows on top of its pad
                 Hud(vm, onQuit, betting || atMenu, t, onlineHub = atMenu && menuPage == 2 && menuSub == 2)
                 val slots = s.slots()
@@ -773,6 +774,7 @@ private fun Backdrop(s: TableState, mode: GameMode?, stake: Int, t: () -> Float,
         Bubble(s, 2, 1145f, false)
     }
     CasinoOrnaments(t)
+    SideMarquee(t, !overlay)
     Shield(s, mode, t, slide)
 
     if (!s.viewing) {   // in the table view the same panel is drawn above the cards (ViewBar)
@@ -2275,5 +2277,46 @@ private fun PayoutPanel(vm: TableViewModel, r: GameResult) {
         Txt(hitterLine(s), 24f, Cream, center = true, modifier = at(50f, 802f, 1400f))
         TvButton("BACK", at(370f, 840f, 360f, 64f).focusRequester(fr), active = true, fontSp = 28f) { s.showPayout = false }
         TvButton("NEXT ROUND", at(770f, 840f, 360f, 64f), fontSp = 28f) { vm.newRound() }
+    }
+}
+
+/** On screens wider than 16:9 the cards scattered over the red band carry on into both side areas. Off screen on 16:9. */
+@Composable
+private fun SideScatter(show: Boolean) {
+    val clock: State<Float> = rememberInfiniteTransition(label = "sideCards").animateFloat(0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing)), label = "sideClock")
+    if (!show || GameSettings.lowGraphics) return
+    ScatterCard(clock, -170f, 300f, 12f, 2, 0.20f, Card(Rank.TEN, Suit.HEARTS))
+    ScatterCard(clock, -215f, 530f, -9f, 3, 0.55f, Card(Rank.KING, Suit.CLUBS))
+    ScatterCard(clock, -165f, 760f, 10f, 2, 0.90f, Card(Rank.NINE, Suit.SPADES))
+    ScatterCard(clock, 1975f, 285f, -12f, 2, 0.35f, Card(Rank.QUEEN, Suit.DIAMONDS))
+    ScatterCard(clock, 2020f, 520f, 9f, 3, 0.75f, Card(Rank.ACE, Suit.DIAMONDS))
+    ScatterCard(clock, 1970f, 755f, -11f, 2, 0.05f, Card(Rank.SEVEN, Suit.HEARTS))
+}
+
+/** The marquee strip of bulbs along the top carries on to both screen edges, in the same colours and spacing as the ornaments. Off screen on 16:9. */
+@Composable
+private fun SideMarquee(t: () -> Float, show: Boolean) {
+    if (!show) return
+    val low = GameSettings.lowGraphics
+    Canvas(at(-1400f, 0f, 4720f, 226f).graphicsLayer { alpha = 1f - seg(t(), 0.1f, 0.35f) }) {
+        val k = size.width / 4720f
+        fun px(v: Float) = (v + 1400f) * k
+        fun py(v: Float) = v * k
+        val top = py(5.7f); val hgt = 34.2f * k; val line = 2.85f * k
+        fun body(x0: Float, x1: Float) {
+            drawRect(Color(0xFF120A24), Offset(px(x0), top), Size((x1 - x0) * k, hgt))
+            drawRect(Gold, Offset(px(x0), top), Size((x1 - x0) * k, line))
+            drawRect(Gold, Offset(px(x0), top + hgt - line), Size((x1 - x0) * k, line))
+        }
+        body(-1400f, 40f)       // the ornament's own strip has its rounded end here; this covers it and runs on to the edge
+        body(1880f, 3320f)
+        for (n in 1..16) {
+            val lit = n % 2 == 0
+            val c = if (lit) Color(0xFFFFF3B0) else Color(0xFFC9A24B)
+            for (bx in floatArrayOf(57f - 38f * n, 1863f + 38f * n)) {
+                if (lit && !low) drawCircle(Color(0x44FFD84D), 12.35f * k, Offset(px(bx), py(22.8f)))
+                drawCircle(c, 6.08f * k, Offset(px(bx), py(22.8f)))
+            }
+        }
     }
 }

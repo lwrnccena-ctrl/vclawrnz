@@ -117,7 +117,7 @@ private fun FloatCard(
  * tilted, and fades in and out on its own rhythm ([cycles] times per 16 s, offset by [phase]). Only its layer changes, so it's cheap.
  */
 @Composable
-private fun ScatterCard(clock: State<Float>, x: Float, y: Float, rot: Float, cycles: Int, phase: Float, card: Card) {
+internal fun ScatterCard(clock: State<Float>, x: Float, y: Float, rot: Float, cycles: Int, phase: Float, card: Card) {
     val corner = RoundedCornerShape(12.dp)
     Box(
         at(x, y).size(110.dp, 154.dp).graphicsLayer {
