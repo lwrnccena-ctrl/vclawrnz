@@ -18,16 +18,16 @@ def repaint(rgba,cx,cy,mask):
     S=10; pw,ph=48,32; px0=int(round(cx))-pw//2; py0=int(round(cy))-ph//2
     ox=(cx-px0)*S; oy=(cy-py0)*S
     img=Image.new('RGBA',(pw*S,ph*S),(0,0,0,0)); dr=ImageDraw.Draw(img)
-    pts=[]; low=[]
-    for i in range(41):
-        t=i/40; x=ox+(t-0.5)*13.6*S; y=oy-1.0*S+3.4*S*4*t*(1-t)
-        pts.append((x,y)); low.append((x,y+ (1.0+2.2*4*t*(1-t))*S*0.9))
-    # soft lower lip between the smile line and a slightly deeper curve (only the middle part)
-    lip=[p for p in pts[8:33]]+[q for q in low[8:33]][::-1]
-    dr.polygon(lip,fill=(236,160,158,150))
-    dr.line(pts,fill=(150,66,78,255),width=int(1.25*S),joint='curve')
+    # small, soft closed mouth like her official art: about 6 px wide, a faint upward curve, a tiny pink lower lip
+    pts=[]
+    for k in range(25):
+        t=k/24; x=ox+(t-0.5)*6.4*S; y=oy-0.3*S+1.1*S*4*t*(1-t)
+        pts.append((x,y))
+    lx,ly=ox,oy+1.3*S
+    dr.ellipse((lx-1.9*S,ly-0.65*S,lx+1.9*S,ly+0.75*S),fill=(226,140,142,170))
+    dr.line(pts,fill=(176,84,96,235),width=int(0.95*S),joint='curve')
     for p in (pts[0],pts[-1]):
-        r=0.62*S; dr.ellipse((p[0]-r,p[1]-r,p[0]+r,p[1]+r),fill=(150,66,78,255))
+        r=0.42*S; dr.ellipse((p[0]-r,p[1]-r,p[0]+r,p[1]+r),fill=(176,84,96,235))
     img=img.resize((pw,ph),Image.LANCZOS)
     base=Image.fromarray(out,'RGBA'); base.alpha_composite(img,(px0,py0))
     return np.asarray(base)

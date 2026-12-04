@@ -158,7 +158,7 @@ internal fun ModePicker(
     val clock: State<Float> = if (GameSettings.lowGraphics) remember { mutableStateOf(0f) } else liveClock
     // The tiles and their fan cards are pictures, so they move in low graphics too (moving a picture is cheap). Only if every picture is
     // there; otherwise they are drawn by code and follow the graphics setting like before.
-    val picsReady = listOf("tile_classic", "tile_classic_f", "tile_joker", "tile_joker_f", "card_ace_spades", "card_king_hearts", "card_queen_clubs", "card_joker_spades", "card_joker_hearts", "tile_time", "tile_time_f")
+    val picsReady = listOf("tile_row_214", "tile_row_214_f", "card_ace_spades", "card_king_hearts", "card_queen_clubs", "card_joker_spades", "card_joker_hearts")
         .map { rememberTileArt(it) != null }.all { it }
     val tileClock: State<Float> = if (picsReady) liveClock else clock
     LaunchedEffect(active) {
@@ -173,56 +173,10 @@ internal fun ModePicker(
         // A few cards spread over the red band (never over the bars); each fades in and out on its own. The tiles lie on top.
         ScatterCard(clock, 55f, 285f, -14f, 2, 0.00f, Card(Rank.KING, Suit.DIAMONDS))
         ScatterCard(clock, 105f, 520f, 10f, 3, 0.35f, Card(Rank.SEVEN, Suit.CLUBS))
-        ScatterCard(clock, 902f, 560f, 12f, 3, 0.15f, Card(Rank.QUEEN, Suit.HEARTS))
         ScatterCard(clock, 1745f, 290f, 13f, 2, 0.50f, Card(Rank.NINE, Suit.HEARTS))
         ScatterCard(clock, 1790f, 525f, -10f, 3, 0.85f, Card(Rank.ACE, Suit.CLUBS))
         ScatterCard(clock, 1735f, 760f, 9f, 2, 0.25f, Card(Rank.TEN, Suit.SPADES))
-        ScatterCard(clock, 1330f, 800f, 8f, 3, 0.60f, Card(Rank.FIVE, Suit.DIAMONDS))
-        ModeCard(
-            x = 16f, y = 345f, mode = GameMode.CLASSIC, scale = 0.8f,
-            tagline = "THE TRADITIONAL GAME",
-            lines = listOf("52 cards, no jokers", "Sets and runs, sapaw, fight, Tongits"),
-            clock = tileClock, focusRequester = classicFocus, onPick = onPick,
-        ) {
-            // A little fan of cards that sways and floats.
-            val fan = listOf(Card(Rank.ACE, Suit.SPADES), Card(Rank.KING, Suit.HEARTS), Card(Rank.QUEEN, Suit.CLUBS))
-            fan.forEachIndexed { i, c ->
-                FloatCard(
-                    tileClock, cycles = 5, phase = i * 0.33f, baseRot = (i - 1) * 9f, sway = 3f, bob = 10f,
-                    modifier = Modifier.offset((225 + i * 70).dp, (22 + (if (i == 1) -8 else 4)).dp), card = c,
-                )
-            }
-        }
-        ModeCard(
-            x = 620f, y = 345f, mode = GameMode.JOKER_SAGA, scale = 0.8f,
-            tagline = "TWO JOKERS JOIN THE DECK",
-            lines = listOf("54 cards: 2 jokers", "Jokers are wild in your hand, never dropped"),
-            clock = tileClock, focusRequester = jokerFocus, onPick = onPick,
-        ) {
-            val jokers = listOf(Card(Rank.JOKER, Suit.SPADES), Card(Rank.JOKER, Suit.HEARTS))
-            jokers.forEachIndexed { i, c ->
-                FloatCard(
-                    tileClock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -8f else 8f, sway = if (i == 0) 3f else -3f, bob = 12f,
-                    modifier = Modifier.offset((240 + i * 100).dp, (22 + (if (i == 0) 4 else -8)).dp), card = c,
-                )
-            }
-        }
-        ModeCard(
-            x = 1224f, y = 345f, mode = GameMode.TIME_TRIAL, scale = 0.8f,
-            tagline = "BEAT THE CLOCK",
-            lines = listOf("15 sec a turn, the clock shrinks"),
-            streak = trialBest, fastest = trialFastest,
-            clock = tileClock, focusRequester = timeFocus, onPick = onPick,
-        ) {
-            // The stopwatch is in the picture; two cards float beside it.
-            val duo = listOf(Card(Rank.ACE, Suit.SPADES), Card(Rank.KING, Suit.HEARTS))
-            duo.forEachIndexed { i, c ->
-                FloatCard(
-                    tileClock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -7f else 9f, sway = if (i == 0) 3f else -3f, bob = 10f,
-                    modifier = Modifier.offset((345 + i * 105).dp, (22 + (if (i == 0) 6 else -6)).dp), card = c,
-                )
-            }
-        }
+        ModeColumn(tileClock, classicFocus, jokerFocus, timeFocus, onPick, trialBest, trialFastest)
       }
       // The settings button and the hint stay where they are and just fade out.
       Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - slide()) * enter() }) {
@@ -439,6 +393,134 @@ internal fun SpotPhoto(file: String, modifier: Modifier, radius: Float = 14f) {
 private fun betMoney(n: Int): String = String.format(java.util.Locale.US, "%,d", n)
 
 
+
+// ---------------------------------------------------------------- the stacked tiles (right side of the menu pages)
+
+private const val ROW_X = 840f   // the tiles stand in a column on the right; Elisabeth has the left half of the page
+private const val ROW_W = 1040f
+
+/** The cards that float at the left end of a row tile: three in a fan, or two. */
+@Composable
+private fun RowArt(clock: State<Float>, cards: List<Card>, h: Float) {
+    val yc = (h - 154f) / 2f
+    if (cards.size >= 3) {
+        cards.forEachIndexed { i, c ->
+            FloatCard(
+                clock, cycles = 5, phase = i * 0.33f, baseRot = (i - 1) * 9f, sway = 3f, bob = 10f,
+                modifier = Modifier.offset((35 + i * 100).dp, (yc + (if (i == 1) -8 else 4)).dp), card = c,
+            )
+        }
+    } else {
+        cards.forEachIndexed { i, c ->
+            FloatCard(
+                clock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -8f else 8f, sway = if (i == 0) 3f else -3f, bob = 11f,
+                modifier = Modifier.offset((75 + i * 120).dp, (yc + (if (i == 0) 5 else -7)).dp), card = c,
+            )
+        }
+    }
+}
+
+/**
+ * A wide raised slab: the picture (assets/tiles/tile_row_214 / tile_row_330 and _f) with the cards floating at its left end and the
+ * texts drawn on it. The focused one lifts, hovers and glows. [h] 330 is the big one (two tiles on the home page), 214 the small one (three).
+ */
+@Composable
+private fun RowTile(
+    y: Float, h: Float, title: String, tagline: String, lines: List<String>, clock: State<Float>,
+    focusRequester: FocusRequester?, onPick: () -> Unit, extra: String? = null, cards: List<Card>,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val lift = animateFloatAsState(if (focused) 1f else 0f, tween(180, easing = FastOutSlowInEasing), label = "rowLift")
+    val big = h > 300f
+    val name = if (big) "tile_row_330" else "tile_row_214"
+    val pic = rememberTileArt(name)
+    val picF = rememberTileArt(name + "_f")
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        at(ROW_X, y, ROW_W, h).graphicsLayer {
+            val l = lift.value
+            val hover = 8f * (0.5f + 0.5f * wave(clock.value, 4, 0f)) * l
+            translationY = -(10f * l + hover).dp.toPx()
+            scaleX = 1f + 0.03f * l; scaleY = 1f + 0.03f * l
+        }
+    ) {
+        // Gold glow that pulses while focused.
+        Box(
+            at(-14f, -14f, ROW_W + 28f, h + 28f).graphicsLayer { alpha = lift.value * (0.14f + 0.20f * (0.5f + 0.5f * wave(clock.value, 4, 0f))) }
+                .clip(RoundedCornerShape(34.dp)).background(Gold)
+        )
+        if (pic != null && picF != null) {
+            androidx.compose.foundation.Image(
+                if (focused) picF else pic, null, at(0f, 0f, ROW_W + 20f, h + 40f),
+                contentScale = androidx.compose.ui.layout.ContentScale.FillBounds, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+            )
+        } else {
+            Box(at(14f, 34f, ROW_W, h).graphicsLayer { alpha = 0.45f - 0.15f * lift.value }.clip(shape).background(Color.Black))
+            Box(at(0f, 16f, ROW_W, h).clip(shape).background(if (focused) MenuGoldDk else MenuGoldDk2))
+            Box(
+                Modifier.size(ROW_W.dp, h.dp).clip(shape).background(MenuCardBg)
+                    .border(if (focused) 8.dp else 4.dp, if (focused) Color.White else Gold, shape)
+            )
+        }
+        // The floating cards, a bit bigger on the big tile.
+        Box(at(30f, 0f, 380f, h)) {
+            Box(Modifier.fillMaxSize().graphicsLayer { val k = if (big) 1.2f else 1f; scaleX = k; scaleY = k }) { RowArt(clock, cards, h) }
+        }
+        // The texts.
+        val tx = if (big) 450f else 440f
+        val tw = ROW_W - tx - 28f
+        val tSize = if (big) 64f else 52f
+        val ty = if (big) 48f else 12f
+        Txt(title, tSize, MenuGoldDk2, FontWeight.Black, spacing = 4f, modifier = at(tx + 3f, ty + 3f, tw))
+        Txt(title, tSize, Gold, FontWeight.Black, spacing = 4f, modifier = at(tx, ty, tw))
+        val gy = if (big) 142f else 72f
+        Txt(tagline, if (big) 30f else 23f, Cream, FontWeight.Bold, spacing = 3f, modifier = at(tx, gy, tw))
+        val lSize = if (big) 31f else 24f
+        val l0 = if (big) 200f else 104f
+        val step = if (big) 46f else 33f
+        lines.forEachIndexed { i, l -> Txt(l, lSize, Cream, FontWeight.Medium, modifier = at(tx, l0 + i * step, tw)) }
+        if (extra != null) Txt(extra, if (big) 28f else 24f, Gold, FontWeight.Black, modifier = at(tx, l0 + lines.size * step + 3f, tw))
+        Box(   // the tile's touch and focus area
+            Modifier.size(ROW_W.dp, h.dp).clip(shape)
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                .onFocusChanged { focused = it.isFocused }
+                .clickable { SoundFx.click(); onPick() },
+        )
+    }
+}
+
+private val FAN_CLASSIC = listOf(Card(Rank.ACE, Suit.SPADES), Card(Rank.KING, Suit.HEARTS), Card(Rank.QUEEN, Suit.CLUBS))
+private val DUO_JOKERS = listOf(Card(Rank.JOKER, Suit.SPADES), Card(Rank.JOKER, Suit.HEARTS))
+private val DUO_TIME = listOf(Card(Rank.ACE, Suit.SPADES), Card(Rank.KING, Suit.HEARTS))
+
+// Rows of the three-tile pages (Choose Mode, the online page, the online mode pick) and of the two-tile home page.
+private const val ROW3_Y0 = 266f
+private const val ROW3_STEP = 242f
+private const val ROW2_Y0 = 268f
+private const val ROW2_STEP = 366f
+
+/** The three game modes as a column of tiles: [pick] gets the mode that was chosen. */
+@Composable
+private fun ModeColumn(
+    clock: State<Float>, f0: FocusRequester?, f1: FocusRequester?, f2: FocusRequester?, onPick: (GameMode) -> Unit,
+    trialBest: Int = -1, trialFastest: Int = -1,
+) {
+    RowTile(
+        ROW3_Y0, 214f, GameMode.CLASSIC.title, "THE TRADITIONAL GAME",
+        listOf("52 cards, no jokers", "Sets and runs, sapaw, fight, Tongits"), clock, f0, { onPick(GameMode.CLASSIC) }, cards = FAN_CLASSIC,
+    )
+    RowTile(
+        ROW3_Y0 + ROW3_STEP, 214f, GameMode.JOKER_SAGA.title, "TWO JOKERS JOIN THE DECK",
+        listOf("54 cards: 2 jokers", "Jokers are wild in your hand, never dropped"), clock, f1, { onPick(GameMode.JOKER_SAGA) }, cards = DUO_JOKERS,
+    )
+    RowTile(
+        ROW3_Y0 + 2 * ROW3_STEP, 214f, GameMode.TIME_TRIAL.title, "BEAT THE CLOCK",
+        listOf("15 sec a turn, the clock shrinks"), clock, f2, { onPick(GameMode.TIME_TRIAL) },
+        extra = if (trialBest >= 0) "BEST STREAK $trialBest  ·  FASTEST WIN " + (if (trialFastest > 0) "${trialFastest}s" else "-") else null,
+        cards = DUO_TIME,
+    )
+}
+
 // ---------------------------------------------------------------- the new home page and the online page
 
 /** A raised slab drawn by code (no pictures needed): used by the home page and the online page. */
@@ -532,32 +614,15 @@ internal fun HomePicker(
         ScatterCard(clock, 55f, 285f, -14f, 2, 0.00f, Card(Rank.KING, Suit.DIAMONDS))
         ScatterCard(clock, 1745f, 290f, 13f, 2, 0.50f, Card(Rank.NINE, Suit.HEARTS))
         ScatterCard(clock, 1735f, 760f, 9f, 2, 0.25f, Card(Rank.TEN, Suit.SPADES))
-        PageTile(
-            x = 260f, y = 345f, title = "PLAY OFFLINE", tileName = "tile_offline", tagline = "AGAINST THE COMPUTER", scale = 0.95f,
-            lines = listOf("Classic, Joker Saga or Time Trial", "Pick your bet and your opponents"),
-            clock = clock, focusRequester = offlineFocus, onPick = onOffline,
-        ) {
-            val fan = listOf(Card(Rank.ACE, Suit.SPADES), Card(Rank.KING, Suit.HEARTS), Card(Rank.QUEEN, Suit.CLUBS))
-            fan.forEachIndexed { i, c ->
-                FloatCard(
-                    clock, cycles = 5, phase = i * 0.33f, baseRot = (i - 1) * 9f, sway = 3f, bob = 10f,
-                    modifier = Modifier.offset((225 + i * 70).dp, (22 + (if (i == 1) -8 else 4)).dp), card = c,
-                )
-            }
-        }
-        PageTile(
-            x = 980f, y = 345f, title = "PLAY ONLINE", tileName = "tile_online", tagline = "WITH REAL PLAYERS", scale = 0.95f,
-            lines = listOf("Quick match, or play with friends", "Share a 4-letter room code"),
-            clock = clock, focusRequester = onlineFocus, onPick = onOnline,
-        ) {
-            val duo = listOf(Card(Rank.ACE, Suit.HEARTS), Card(Rank.KING, Suit.SPADES))
-            duo.forEachIndexed { i, c ->
-                FloatCard(
-                    clock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -8f else 8f, sway = if (i == 0) 3f else -3f, bob = 12f,
-                    modifier = Modifier.offset((240 + i * 100).dp, (22 + (if (i == 0) 4 else -8)).dp), card = c,
-                )
-            }
-        }
+        RowTile(
+            ROW2_Y0, 330f, "PLAY OFFLINE", "AGAINST THE COMPUTER",
+            listOf("Classic, Joker Saga or Time Trial", "Pick your bet and your opponents"), clock, offlineFocus, onOffline, cards = FAN_CLASSIC,
+        )
+        RowTile(
+            ROW2_Y0 + ROW2_STEP, 330f, "PLAY ONLINE", "WITH REAL PLAYERS",
+            listOf("Quick match, or play with friends", "Share a 4-letter room code"), clock, onlineFocus, onOnline,
+            cards = listOf(Card(Rank.ACE, Suit.HEARTS), Card(Rank.KING, Suit.SPADES)),
+        )
       }
       Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - slide() }) {
         SettingsButton(settingsFocus, onSettings)
@@ -601,89 +666,21 @@ internal fun OnlinePicker(active: Boolean, enter: () -> Float, settingsOpen: Boo
         ScatterCard(clock, 1745f, 290f, 13f, 2, 0.50f, Card(Rank.NINE, Suit.HEARTS))
         ScatterCard(clock, 1735f, 760f, 9f, 2, 0.25f, Card(Rank.TEN, Suit.SPADES))
         if (pending == null) {
-        PageTile(
-            x = 16f, y = 345f, title = "QUICK MATCH", tileName = "tile_quick", tagline = "JUMP STRAIGHT IN", scale = 0.8f,
-            lines = listOf("Bots fill empty seats after 10 sec"),
-            clock = clock, focusRequester = quickFocus, onPick = { pending = "quick" },
-        ) {
-            val duo = listOf(Card(Rank.ACE, Suit.SPADES), Card(Rank.KING, Suit.HEARTS))
-            duo.forEachIndexed { i, c ->
-                FloatCard(
-                    clock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -7f else 9f, sway = if (i == 0) 3f else -3f, bob = 10f,
-                    modifier = Modifier.offset((260 + i * 105).dp, (22 + (if (i == 0) 6 else -6)).dp), card = c,
-                )
-            }
-        }
-        PageTile(
-            x = 620f, y = 345f, title = "CREATE ROOM", tileName = "tile_create", tagline = "PLAY WITH FRIENDS", scale = 0.8f,
-            lines = listOf("Share the 4-letter room code"),
-            clock = clock, focusRequester = null, onPick = { pending = "create" },
-        ) {
-            val duo = listOf(Card(Rank.QUEEN, Suit.CLUBS), Card(Rank.JACK, Suit.DIAMONDS))
-            duo.forEachIndexed { i, c ->
-                FloatCard(
-                    clock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -8f else 8f, sway = if (i == 0) 3f else -3f, bob = 12f,
-                    modifier = Modifier.offset((260 + i * 100).dp, (22 + (if (i == 0) 4 else -8)).dp), card = c,
-                )
-            }
-        }
-        PageTile(
-            x = 1224f, y = 345f, title = "JOIN ROOM", tileName = "tile_join", tagline = "ENTER A FRIEND'S CODE", scale = 0.8f,
-            lines = listOf("Type the 4 letters they share"),
-            clock = clock, focusRequester = null, onPick = { onPick("join", "classic") },
-        ) {
-            val duo = listOf(Card(Rank.TEN, Suit.HEARTS), Card(Rank.NINE, Suit.SPADES))
-            duo.forEachIndexed { i, c ->
-                FloatCard(
-                    clock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -7f else 9f, sway = if (i == 0) 3f else -3f, bob = 10f,
-                    modifier = Modifier.offset((260 + i * 105).dp, (22 + (if (i == 0) 6 else -6)).dp), card = c,
-                )
-            }
-        }
+            RowTile(
+                ROW3_Y0, 214f, "QUICK MATCH", "JUMP STRAIGHT IN", listOf("Bots fill empty seats after 10 sec"),
+                clock, quickFocus, { pending = "quick" }, cards = DUO_TIME,
+            )
+            RowTile(
+                ROW3_Y0 + ROW3_STEP, 214f, "CREATE ROOM", "PLAY WITH FRIENDS", listOf("Share the 4-letter room code"),
+                clock, null, { pending = "create" }, cards = listOf(Card(Rank.QUEEN, Suit.CLUBS), Card(Rank.JACK, Suit.DIAMONDS)),
+            )
+            RowTile(
+                ROW3_Y0 + 2 * ROW3_STEP, 214f, "JOIN ROOM", "ENTER A FRIEND'S CODE", listOf("Type the 4 letters they share"),
+                clock, null, { onPick("join", "classic") }, cards = listOf(Card(Rank.TEN, Suit.HEARTS), Card(Rank.NINE, Suit.SPADES)),
+            )
         } else {
-        // ONLINE MODE PICK: the same three cards as the offline Choose Mode page
-        ModeCard(
-            x = 16f, y = 345f, mode = GameMode.CLASSIC, scale = 0.8f,
-            tagline = "THE TRADITIONAL GAME",
-            lines = listOf("52 cards, no jokers", "Sets and runs, sapaw, fight, Tongits"),
-            clock = clock, focusRequester = modeFocus, onPick = { pickMode(it) },
-        ) {
-            val fan = listOf(Card(Rank.ACE, Suit.SPADES), Card(Rank.KING, Suit.HEARTS), Card(Rank.QUEEN, Suit.CLUBS))
-            fan.forEachIndexed { i, c ->
-                FloatCard(
-                    clock, cycles = 5, phase = i * 0.33f, baseRot = (i - 1) * 9f, sway = 3f, bob = 10f,
-                    modifier = Modifier.offset((225 + i * 70).dp, (22 + (if (i == 1) -8 else 4)).dp), card = c,
-                )
-            }
-        }
-        ModeCard(
-            x = 620f, y = 345f, mode = GameMode.JOKER_SAGA, scale = 0.8f,
-            tagline = "TWO JOKERS JOIN THE DECK",
-            lines = listOf("54 cards: 2 jokers", "Jokers are wild in your hand, never dropped"),
-            clock = clock, focusRequester = null, onPick = { pickMode(it) },
-        ) {
-            val jokers = listOf(Card(Rank.JOKER, Suit.SPADES), Card(Rank.JOKER, Suit.HEARTS))
-            jokers.forEachIndexed { i, c ->
-                FloatCard(
-                    clock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -8f else 8f, sway = if (i == 0) 3f else -3f, bob = 12f,
-                    modifier = Modifier.offset((240 + i * 100).dp, (22 + (if (i == 0) 4 else -8)).dp), card = c,
-                )
-            }
-        }
-        ModeCard(
-            x = 1224f, y = 345f, mode = GameMode.TIME_TRIAL, scale = 0.8f,
-            tagline = "BEAT THE CLOCK",
-            lines = listOf("15 sec a turn, the clock shrinks"),
-            clock = clock, focusRequester = null, onPick = { pickMode(it) },
-        ) {
-            val duo = listOf(Card(Rank.ACE, Suit.SPADES), Card(Rank.KING, Suit.HEARTS))
-            duo.forEachIndexed { i, c ->
-                FloatCard(
-                    clock, cycles = 4, phase = i * 0.5f, baseRot = if (i == 0) -7f else 9f, sway = if (i == 0) 3f else -3f, bob = 10f,
-                    modifier = Modifier.offset((345 + i * 105).dp, (22 + (if (i == 0) 6 else -6)).dp), card = c,
-                )
-            }
-        }
+            // ONLINE MODE PICK: the same three tiles as the offline Choose Mode page
+            ModeColumn(clock, modeFocus, null, null, { pickMode(it) })
         }
       }
       Box(Modifier.fillMaxSize().graphicsLayer { alpha = enter() }) {

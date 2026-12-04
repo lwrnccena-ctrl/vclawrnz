@@ -55,13 +55,13 @@ import kotlin.random.Random
  */
 
 /**
- * Where she stands (1920 x 1080 page space) and how big. Only the top 272 of the frame's 360 rows are shown: her hair and dress are
+ * Where she stands (1920 x 1080 page space) and how big. She is behind the bottom bar, so the bar and your portrait are drawn over her feet. Only the top 272 of the frame's 360 rows are shown: her hair and dress are
  * cut off by the render frame below that, so the lower part is hidden behind the bottom bar. The bottom of the visible box (y = 984)
  * is the top of your portrait / the bottom bar, which is drawn over her.
  */
-internal const val MASCOT_SCALE = 0.70f   // 1.0 = 440 wide. Bigger starts to cover the tile above her.
+internal const val MASCOT_SCALE = 1.7f    // 1.0 = 440 wide. The left half of the menu pages is hers; the tiles stand in a column on the right (from x = 840).
 internal const val MASCOT_VIS = 272f / 360f
-internal const val MASCOT_X = 150f - 220f * MASCOT_SCALE   // her body centre sits over your portrait (it spans x = 90..184)
+internal const val MASCOT_X = 430f - 220f * MASCOT_SCALE   // her body centre, in the middle of the free left half
 internal const val MASCOT_Y = 984f - 360f * MASCOT_SCALE * MASCOT_VIS
 
 private const val FRAMES = 180
