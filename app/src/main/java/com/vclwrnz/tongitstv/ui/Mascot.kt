@@ -17,7 +17,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -25,7 +24,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -62,7 +60,6 @@ import kotlin.random.Random
  * assets/mascot/face.txt holds where her face is in every frame, so the expression pieces stay on it.
  *
  * Reactions (assets/mascot_fx, drawn on top of the frame):
- *   - her eyes follow your navigation: moving focus to a tile, a header button or Swap makes her look there (MascotCue.look);
  *   - tapping her, picking a tile, or just waiting makes her react: happy, love, surprised, shy, wink, cheer; after a long
  *     time without input she falls asleep and wakes up startled when you touch anything;
  *   - emotions are eyes (happy ^ ^, sleepy, wink), blush, floating hearts / notes / "!" / sweat drop / Z, and a little bounce or tilt.
@@ -88,19 +85,16 @@ private val EYE_L = Offset(-17.54f, -28.11f)
 private val EYE_R = Offset(20.76f, -28.61f)
 private val BLUSH = Offset(1.5f, -11.9f)
 private val FX_NAMES = listOf(
-    "eyeL_base", "eyeL_lash", "eyeL_happy", "eyeL_sleep", "eyeR_base", "eyeR_lash", "eyeR_happy", "eyeR_sleep",
-    "iris", "blush", "fx_heart", "fx_note", "fx_exclaim", "fx_drop", "fx_z",
+    "eyeL_happy", "eyeL_sleep", "eyeR_happy", "eyeR_sleep", "blush", "fx_heart", "fx_note", "fx_exclaim", "fx_drop", "fx_z",
 )
 
 /** Ways the rest of the menu talks to her. Safe to call from anywhere. */
 internal object MascotCue {
-    internal val queue = ConcurrentLinkedQueue<FloatArray>()   // [kind, x, y]
-    /** She looks toward (x, y), each -1..1 (x to the right, y down). */
-    fun look(x: Float, y: Float) { queue.add(floatArrayOf(0f, x, y)) }
+    internal val queue = ConcurrentLinkedQueue<Int>()   // 1 = a tile was picked, 2 = she was tapped
     /** A tile was picked: she cheers. */
-    fun pick() { queue.add(floatArrayOf(1f, 0f, 0f)) }
+    fun pick() { queue.add(1) }
     /** She was tapped. */
-    fun tap() { queue.add(floatArrayOf(2f, 0f, 0f)) }
+    fun tap() { queue.add(2) }
 }
 
 private enum class Emo(val dur: Float) { HAPPY(2.8f), LOVE(3.2f), SURPRISED(2.0f), SHY(3.0f), WINK(2.2f), CHEER(1.6f), SLEEPY(0f) }
@@ -190,9 +184,6 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
     // Reaction state (written by the scheduler every frame, read only while drawing).
     val emoState = remember { mutableStateOf<Emo?>(null) }
     val emoT = remember { mutableStateOf(0f) }
-    val gazeX = remember { mutableStateOf(0f) }
-    val gazeY = remember { mutableStateOf(0f) }
-    val gazeA = remember { mutableStateOf(0f) }
 
     // Decoder: keeps the next few frames of the current clip (and the start of the next clip) ready.
     LaunchedEffect(low) {
@@ -242,12 +233,6 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
         var lastEmo: Emo? = null
         var sinceCue = 0f
         var randomIn = Random.nextFloat() * 5f + 8f
-        var lookUntil = -1f
-        var lookX = 0f
-        var lookY = 0f
-        var gx = 0f
-        var gy = 0f
-        var ga = 0f
         fun start(e: Emo) { emo = e; et = 0f; lastEmo = e }
         fun randomEmo(): Emo { val pool = RANDOM_EMOS.filter { it != lastEmo }; return pool[Random.nextInt(pool.size)] }
         while (true) {
@@ -266,8 +251,7 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
                     val cue = MascotCue.queue.poll() ?: break
                     sinceCue = 0f
                     val sleeping = emo == Emo.SLEEPY
-                    when (cue[0].toInt()) {
-                        0 -> { lookX = cue[1]; lookY = cue[2]; lookUntil = clock + 2.4f; if (sleeping) start(Emo.SURPRISED) }
+                    when (cue) {
                         1 -> start(if (sleeping) Emo.SURPRISED else Emo.HAPPY)
                         else -> start(if (sleeping) Emo.SURPRISED else randomEmo())
                     }
@@ -283,17 +267,6 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
                     et += dt
                     if (e != Emo.SLEEPY && et >= e.dur) { emo = null; randomIn = Random.nextFloat() * 6f + 10f; sinceCue = 0f }
                 }
-                // --- gaze: follows the menu, looks away when shy; eyes that are closed do not look
-                val cur2 = emo
-                val closed = cur2 == Emo.HAPPY || cur2 == Emo.CHEER || cur2 == Emo.WINK || cur2 == Emo.SLEEPY
-                val looking = clock < lookUntil
-                var tx = 0f; var ty = 0f; var ta = 0f
-                if (cur2 == Emo.SHY) { tx = -0.9f; ty = 0.6f; ta = 1f }
-                else if (!closed && looking) { tx = lookX; ty = lookY; ta = 1f }
-                val follow = min(1f, dt * 16f)
-                gx += (tx - gx) * follow; gy += (ty - gy) * follow
-                ga += (ta - ga) * min(1f, dt * 10f)
-                gazeX.value = gx; gazeY.value = gy; gazeA.value = ga
                 emoState.value = emo
                 emoT.value = et
             }
@@ -330,7 +303,6 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
             var rot = 0f
             var env = 0f
             if (e != null) { val m = emoMotion(e, et); env = emoEnv(e, et); dy = m.first * env; rot = m.second * env }
-            rot += gazeX.value * gazeA.value * 1.0f
             val dst = IntSize((440f * k).roundToInt(), (FRAME_ROWS * k).roundToInt())
             val off = IntOffset(0, oy.roundToInt())
             withTransform({
@@ -354,7 +326,7 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
                     if (tr != null) {
                         val ax = tr[i0 * 2]
                         val ay = tr[i0 * 2 + 1]
-                        drawFace(ax, ay, e, et, env, gazeX.value, gazeY.value, gazeA.value, k, oy)
+                        drawFace(ax, ay, e, env, k, oy)
                     }
                 }
             }
@@ -387,10 +359,8 @@ private fun DrawScope.drawSpr(img: ImageBitmap?, cx: Float, cy: Float, k: Float,
     }
 }
 
-/** Eyes (looking, closed happy, sleepy, winking) and blush, on the face at ([ax], [ay]). */
-private fun DrawScope.drawFace(
-    ax: Float, ay: Float, e: Emo?, t: Float, env: Float, gx: Float, gy: Float, ga: Float, k: Float, oy: Float,
-) {
+/** Closed eyes (happy, sleepy, winking) and blush, on the face at ([ax], [ay]). Her painted eyes stay as they are otherwise. */
+private fun DrawScope.drawFace(ax: Float, ay: Float, e: Emo?, env: Float, k: Float, oy: Float) {
     val lx = ax + EYE_L.x; val ly = ay + EYE_L.y
     val rx = ax + EYE_R.x; val ry = ay + EYE_R.y
     when (e) {
@@ -401,27 +371,12 @@ private fun DrawScope.drawFace(
         Emo.SLEEPY -> {
             drawSpr(fx("eyeL_sleep"), lx, ly, k, oy, env); drawSpr(fx("eyeR_sleep"), rx, ry, k, oy, env)
         }
-        else -> if (ga > 0.01f) drawGaze(lx, ly, rx, ry, gx, gy, ga, k, oy)
+        else -> Unit
     }
     val blush = when (e) {
         Emo.HAPPY -> 0.55f; Emo.LOVE -> 1f; Emo.SHY -> 1f; Emo.CHEER -> 0.35f; Emo.WINK -> 0.4f; Emo.SLEEPY -> 0.3f; else -> 0f
     }
     if (blush > 0f) drawSpr(fx("blush"), ax + BLUSH.x, ay + BLUSH.y, k, oy, blush * env)
-}
-
-/** Open eyes whose irises look toward (gx, gy): the white, the iris (kept inside the eye), then the lashes on top. */
-private fun DrawScope.drawGaze(lx: Float, ly: Float, rx: Float, ry: Float, gx: Float, gy: Float, a: Float, k: Float, oy: Float) {
-    for (side in 0..1) {
-        val cx = if (side == 0) lx else rx
-        val cy = if (side == 0) ly else ry
-        val tag = if (side == 0) "eyeL" else "eyeR"
-        val ex = if (side == 0) 7.6f else 7.1f
-        val ey = if (side == 0) 4.0f else 3.9f
-        drawSpr(fx(tag + "_base"), cx, cy, k, oy, a)
-        val clip = Path().apply { addOval(Rect((cx - ex) * k, (cy + 0.2f - ey) * k + oy, (cx + ex) * k, (cy + 0.2f + ey) * k + oy)) }
-        clipPath(clip) { drawSpr(fx("iris"), cx + gx * 2.6f, cy + 0.5f + gy * 1.3f, k, oy, a) }
-        drawSpr(fx(tag + "_lash"), cx, cy, k, oy, a)
-    }
 }
 
 private fun DrawScope.drawEffects(e: Emo, t: Float, env: Float, k: Float, oy: Float) {
