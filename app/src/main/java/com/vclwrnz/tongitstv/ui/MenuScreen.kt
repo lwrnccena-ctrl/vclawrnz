@@ -173,7 +173,6 @@ internal fun ModePicker(
         // A few cards spread over the red band (never over the bars); each fades in and out on its own. The tiles lie on top.
         ScatterCard(clock, 55f, 285f, -14f, 2, 0.00f, Card(Rank.KING, Suit.DIAMONDS))
         ScatterCard(clock, 105f, 520f, 10f, 3, 0.35f, Card(Rank.SEVEN, Suit.CLUBS))
-        ScatterCard(clock, 45f, 755f, -8f, 2, 0.70f, Card(Rank.ACE, Suit.HEARTS))
         ScatterCard(clock, 902f, 560f, 12f, 3, 0.15f, Card(Rank.QUEEN, Suit.HEARTS))
         ScatterCard(clock, 1745f, 290f, 13f, 2, 0.50f, Card(Rank.NINE, Suit.HEARTS))
         ScatterCard(clock, 1790f, 525f, -10f, 3, 0.85f, Card(Rank.ACE, Suit.CLUBS))
@@ -530,10 +529,7 @@ internal fun HomePicker(
     }
     Box(Modifier.fillMaxSize().focusProperties { canFocus = active }) {
       Box(Modifier.fillMaxSize().graphicsLayer { translationX = -slide() * SLIDE_DIST * density }) {
-        // The mascot peeks over the top of PLAY OFFLINE; the tiles are drawn after her, so they cover her bottom edge.
-        AnimeMascot(300f, 6f)
         ScatterCard(clock, 55f, 285f, -14f, 2, 0.00f, Card(Rank.KING, Suit.DIAMONDS))
-        ScatterCard(clock, 45f, 755f, -8f, 2, 0.70f, Card(Rank.ACE, Suit.HEARTS))
         ScatterCard(clock, 1745f, 290f, 13f, 2, 0.50f, Card(Rank.NINE, Suit.HEARTS))
         ScatterCard(clock, 1735f, 760f, 9f, 2, 0.25f, Card(Rank.TEN, Suit.SPADES))
         PageTile(
@@ -602,7 +598,6 @@ internal fun OnlinePicker(active: Boolean, enter: () -> Float, settingsOpen: Boo
     Box(Modifier.fillMaxSize().focusProperties { canFocus = active }) {
       Box(Modifier.fillMaxSize().graphicsLayer { translationX = (1f - enter()) * SLIDE_DIST * density }) {
         ScatterCard(clock, 55f, 285f, -14f, 2, 0.00f, Card(Rank.KING, Suit.DIAMONDS))
-        ScatterCard(clock, 45f, 755f, -8f, 2, 0.70f, Card(Rank.ACE, Suit.HEARTS))
         ScatterCard(clock, 1745f, 290f, 13f, 2, 0.50f, Card(Rank.NINE, Suit.HEARTS))
         ScatterCard(clock, 1735f, 760f, 9f, 2, 0.25f, Card(Rank.TEN, Suit.SPADES))
         if (pending == null) {

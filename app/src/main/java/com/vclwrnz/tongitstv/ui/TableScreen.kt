@@ -314,6 +314,9 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
                     }
                 },
             )
+            // Elisabeth stands on top of your portrait on the home page, the mode selection and the online page. She is one mascot
+            // above the pages (they slide under her), so she never restarts. She fades out when a mode is picked.
+            AnimeMascot(visible = atMenu)
             if (showSelection) BetSelection(
                 chosen = chosen, balance = vm.balance(), active = betting && !profileOpen, t = t, slide = slideV,
                 onChoose = { chosen = it },

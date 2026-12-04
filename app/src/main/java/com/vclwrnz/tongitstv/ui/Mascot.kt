@@ -2,6 +2,9 @@ package com.vclwrnz.tongitstv.ui
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +21,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalContext
@@ -33,27 +37,30 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /*
- * The main-page mascot: Elisabeth, animated from her real 3D rig.
+ * The menu mascot: Elisabeth, animated from her real 3D rig.
  *
- * She is NOT a picture that is moved around. Every clip was rendered offline from her FBX skeleton and face shapes, so the
- * body and the face really move like a person:
- *   idle_a / idle_b : breathing, shoulders and head drifting, hair and skirt settling, natural blinks (idle_a) or a head tilt (idle_b)
- *   wave            : lifts her hand and waves hello with a smile
- *   peace           : both hands up beside her face making peace signs, happy closed eyes
- *   wink            : a V sign by her eye and a wink
- *   laugh           : eyes crinkle shut, open laugh, hand to her mouth
- *   shy             : looks away, both hands at her cheeks, half-closed eyes
- *   kiss            : hand to her lips and she blows a kiss
- * Each clip is 36 frames at 12 fps (3 s) in assets/mascot/<clip>_00..35.webp, 440 x 360, and starts and ends on the same rest pose,
- * so clips join with no jump. She loops idle for a few seconds, then plays a random action (never the same one twice in a row),
- * then returns to idle. Only a handful of frames are decoded at a time (a small cache), so it is light on weak TV boxes.
- * Neighbouring frames are cross-faded for a smooth 60 fps look. In low graphics she holds one still frame.
+ * She stands on top of your portrait in the bottom-left corner and stays there while the pages slide (home, mode selection and
+ * the online page), so she never restarts or jumps. She is ONE composable placed once in TableScreen, above the pages.
  *
- * Design space is 440 x 360. Place it with AnimeMascot(x, y) in the 1920 x 1080 page space.
+ * Every clip was rendered offline from her FBX skeleton and face shapes (idle_a / idle_b, wave, peace, wink, laugh, shy, kiss),
+ * then post-processed:
+ *   - the left, right, top and bottom edges of every frame are feathered, so the hair and dress fade out softly instead of
+ *     ending in a hard cut line;
+ *   - an in-between frame was generated for every pair (optical flow), so each clip is 72 frames at 24 fps (3 s) instead of
+ *     36 frames at 12 fps. On top of that, neighbouring frames are cross-faded at the screen's refresh rate.
+ * Frames are in assets/mascot/<clip>_00..71.webp, 440 x 360, and every clip starts and ends on the same rest pose, so clips join
+ * without a jump. She loops idle for a few seconds, plays a random action (never the same twice in a row), then goes back to idle.
+ * A sliding window of frames is decoded in the background, so it stays light on weak TV boxes. In low graphics she holds one frame.
  */
 
-private const val FRAMES = 36
-private const val FPS = 12f
+/** Where she stands (1920 x 1080 page space) and how big. Her feet fade out just above your portrait, which starts at y = 982. */
+internal const val MASCOT_SCALE = 0.70f   // 1.0 = 440 x 360. Bigger covers more of the tile text beside her; smaller leaves it clear.
+internal const val MASCOT_X = 150f - 220f * MASCOT_SCALE   // her body centre sits over your portrait (it spans x = 90..184)
+internal const val MASCOT_Y = 988f - 360f * MASCOT_SCALE   // her faded bottom edge ends at the top of the bottom bar
+
+private const val FRAMES = 72
+private const val FPS = 24f
+private const val AHEAD = 14   // frames kept decoded in front of the playhead
 private val IDLES = listOf("idle_a", "idle_b")
 private val ACTIONS = listOf("wave", "peace", "wink", "laugh", "shy", "kiss")
 
@@ -74,9 +81,14 @@ private fun loadFrame(ctx: Context, clip: String, i: Int) {
 private fun mWave(c: Float, cycles: Int, phase: Float = 0f): Float =
     sin(2.0 * PI * (c * cycles + phase)).toFloat()
 
-/** The mascot, 440 x 360 design units with its top-left at ([x], [y]). Put it before the tiles so they cover her bottom edge. */
+/**
+ * The mascot, 440 x 360 design units times [scale], with its top-left at ([x], [y]). [visible] fades her in and out; while she is
+ * fully hidden nothing is decoded or animated.
+ */
 @Composable
-internal fun AnimeMascot(x: Float, y: Float) {
+internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float = MASCOT_SCALE, visible: Boolean = true) {
+    val fade = animateFloatAsState(if (visible) 1f else 0f, tween(380, easing = FastOutSlowInEasing), label = "mascotFade")
+    if (!visible && fade.value <= 0.001f) return
     val ctx = LocalContext.current
     val low = GameSettings.lowGraphics
     val clipName = remember { mutableStateOf("idle_a") }
@@ -98,22 +110,22 @@ internal fun AnimeMascot(x: Float, y: Float) {
             withContext(Dispatchers.Default) {
                 val keep = HashSet<String>()
                 val looping = c in IDLES
-                for (d in 0..5) {
+                for (d in 0..AHEAD) {
                     val idx = p + d
                     if (idx >= FRAMES && !looping) break
                     val i = idx % FRAMES
                     loadFrame(ctx, c, i)
                     keep.add(frameKey(c, i))
                 }
-                if (p >= FRAMES - 8) {
-                    for (i in 0..3) { loadFrame(ctx, nx, i); keep.add(frameKey(nx, i)) }
+                if (p >= FRAMES - AHEAD - 2) {
+                    for (i in 0..AHEAD) { loadFrame(ctx, nx, i); keep.add(frameKey(nx, i)) }
                 }
-                if (frameCache.size > 20) {
+                if (frameCache.size > 3 * AHEAD) {
                     val drop = frameCache.keys.filter { it !in keep }
                     for (k in drop) frameCache.remove(k)
                 }
             }
-            delay(25)
+            delay(16)
         }
     }
 
@@ -173,7 +185,7 @@ internal fun AnimeMascot(x: Float, y: Float) {
         }
     }
 
-    Box(at(x, y, 440f, 360f)) {
+    Box(at(x, y, 440f * scale, 360f * scale).graphicsLayer { alpha = fade.value }) {
         // 1. Soft gold glow behind her.
         Canvas(Modifier.fillMaxSize()) { drawGlow() }
 
@@ -209,8 +221,8 @@ private fun DrawScope.drawGlow() {
     val k = size.width / 440f
     scale(scaleX = k, scaleY = k, pivot = Offset.Zero) {
         drawCircle(
-            Brush.radialGradient(colors = listOf(Color(0x50F2C14E), Color(0x00F2C14E)), center = Offset(220f, 170f), radius = 210f),
-            210f, Offset(220f, 170f),
+            Brush.radialGradient(colors = listOf(Color(0x50F2C14E), Color(0x00F2C14E)), center = Offset(220f, 190f), radius = 170f),
+            170f, Offset(220f, 190f),
         )
     }
 }
