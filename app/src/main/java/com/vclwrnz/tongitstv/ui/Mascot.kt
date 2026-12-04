@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
@@ -50,19 +51,26 @@ import kotlin.random.Random
  *     36 frames at 12 fps. On top of that, neighbouring frames are cross-faded at the screen's refresh rate.
  * Frames are in assets/mascot/<clip>_000..179.webp, 440 x 360, and every clip starts and ends on the same rest pose, so clips join
  * without a jump. She loops idle for a few seconds, plays a random action (never the same twice in a row), then goes back to idle.
- * A sliding window of frames is decoded in the background, so it stays light on weak TV boxes. In low graphics she holds one frame.
+ * A sliding window of frames is decoded in the background, so it stays light on weak TV boxes. In low graphics she shows one still frame and nothing moves.
  */
 
-/** Where she stands (1920 x 1080 page space) and how big. Her feet fade out just above your portrait, which starts at y = 982. */
-internal const val MASCOT_SCALE = 0.70f   // 1.0 = 440 x 360. Bigger covers more of the tile text beside her; smaller leaves it clear.
+/**
+ * Where she stands (1920 x 1080 page space) and how big. Only the top 272 of the frame's 360 rows are shown: her hair and dress are
+ * cut off by the render frame below that, so the lower part is hidden behind the bottom bar. The bottom of the visible box (y = 984)
+ * is the top of your portrait / the bottom bar, which is drawn over her.
+ */
+internal const val MASCOT_SCALE = 0.70f   // 1.0 = 440 wide. Bigger starts to cover the tile above her.
+internal const val MASCOT_VIS = 272f / 360f
 internal const val MASCOT_X = 150f - 220f * MASCOT_SCALE   // her body centre sits over your portrait (it spans x = 90..184)
-internal const val MASCOT_Y = 988f - 360f * MASCOT_SCALE   // her faded bottom edge ends at the top of the bottom bar
+internal const val MASCOT_Y = 984f - 360f * MASCOT_SCALE * MASCOT_VIS
 
 private const val FRAMES = 180
 private const val FPS = 60f
 private const val AHEAD = 24   // frames kept decoded in front of the playhead
 private val IDLES = listOf("idle_a", "idle_b")
-private val ACTIONS = listOf("wave", "peace", "wink", "laugh", "shy", "kiss")
+// Action clips (wave, peace, wink, laugh, shy, kiss) are switched off: their arms and hair run off the render frame, so they look cut.
+// Put them back here once they are re-rendered with a wider camera.
+private val ACTIONS = emptyList<String>()
 
 private val frameCache = ConcurrentHashMap<String, ImageBitmap>()
 
@@ -96,11 +104,13 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
     val pos = remember { mutableStateOf(0f) }
     val spark = remember { mutableStateOf(0f) }
     val held = remember { arrayOfNulls<ImageBitmap>(1) }
+    val stillReady = remember { mutableStateOf(false) }
 
     // Decoder: keeps the next few frames of the current clip (and the start of the next clip) ready.
     LaunchedEffect(low) {
         if (low) {
             withContext(Dispatchers.Default) { loadFrame(ctx, "idle_a", 0) }
+            stillReady.value = true   // she does not move on low graphics, so tell the canvas to draw once the frame is decoded
             return@LaunchedEffect
         }
         while (true) {
@@ -143,7 +153,7 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
                 return IDLES[Random.nextInt(IDLES.size)]
             }
             idleLoops++
-            if (idleLoops >= target) {
+            if (ACTIONS.isNotEmpty() && idleLoops >= target) {
                 val pool = ACTIONS.filter { it != last }
                 val pick = pool[Random.nextInt(pool.size)]
                 last = pick
@@ -185,17 +195,18 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
         }
     }
 
-    Box(at(x, y, 440f * scale, 360f * scale).graphicsLayer { alpha = fade.value }) {
+    Box(at(x, y, 440f * scale, 360f * scale * MASCOT_VIS).clipToBounds().graphicsLayer { alpha = fade.value }) {
         // 1. Soft gold glow behind her.
         Canvas(Modifier.fillMaxSize()) { drawGlow() }
 
         // 2. Elisabeth: the current frame, cross-faded with the next one.
         Canvas(Modifier.fillMaxSize()) {
+            val ready = stillReady.value   // read so the canvas redraws when the still frame arrives (low graphics)
             val c = clipName.value
             val p = pos.value
             val i0 = p.toInt().coerceIn(0, FRAMES - 1)
             val f = p - i0
-            val dst = IntSize(size.width.toInt(), size.height.toInt())
+            val dst = IntSize(size.width.toInt(), (size.width * 360f / 440f).toInt())   // full frame height; the box below clips it
             val a = frameCache[frameKey(c, i0)]
             if (a != null) {
                 held[0] = a
@@ -211,7 +222,7 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
         }
 
         // 3. Twinkling sparkles around her.
-        Canvas(Modifier.fillMaxSize()) { drawSparkles(spark.value) }
+        if (!low) Canvas(Modifier.fillMaxSize()) { drawSparkles(spark.value) }
     }
 }
 

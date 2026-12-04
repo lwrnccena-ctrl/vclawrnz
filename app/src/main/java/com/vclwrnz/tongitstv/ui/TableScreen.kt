@@ -221,6 +221,9 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
             Box(Modifier.fillMaxSize().focusProperties { canFocus = !locked }) {
                 Backdrop(s, vm.mode, if (atMenu) 100 else if (betting) chosen else s.stake, t, slideV)
                 SideScatter(atMenu || betting)
+                // Elisabeth stands behind your portrait and the bottom bar on the home page, Choose Mode and the online page (Hud is drawn
+                // after her, so the bar hides the bottom edge of her render). One mascot, so the pages slide without restarting her.
+                AnimeMascot(visible = atMenu)
                 if (!s.viewing) SlotPadLayer(t)   // under the cards, so the dumped card shows on top of its pad
                 Hud(vm, onQuit, betting || atMenu, t, onlineHub = atMenu && menuPage == 2 && menuSub == 2)
                 val slots = s.slots()
@@ -314,9 +317,6 @@ private fun TableScreenBody(vm: TableViewModel, onQuit: () -> Unit) {
                     }
                 },
             )
-            // Elisabeth stands on top of your portrait on the home page, the mode selection and the online page. She is one mascot
-            // above the pages (they slide under her), so she never restarts. She fades out when a mode is picked.
-            AnimeMascot(visible = atMenu)
             if (showSelection) BetSelection(
                 chosen = chosen, balance = vm.balance(), active = betting && !profileOpen, t = t, slide = slideV,
                 onChoose = { chosen = it },
