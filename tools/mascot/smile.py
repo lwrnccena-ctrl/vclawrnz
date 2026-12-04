@@ -31,6 +31,18 @@ def repaint(rgba,cx,cy,mask):
     img=img.resize((pw,ph),Image.LANCZOS)
     base=Image.fromarray(out,'RGBA'); base.alpha_composite(img,(px0,py0))
     return np.asarray(base)
+def track(frames):
+    """Smoothed mouth centre (x, y) for every frame, in 440x360 frame pixels."""
+    info=[]
+    for f in frames:
+        m,_=find_mouth(f); ys,xs=np.nonzero(m)
+        info.append((X0+xs.mean(),Y0+ys.mean()) if len(xs)>=6 else None)
+    good=[p for p in info if p]; mx=np.mean([p[0] for p in good]); my=np.mean([p[1] for p in good])
+    pos=[p if p else (mx,my) for p in info]; n=len(pos); sm=[]
+    for i in range(n):
+        w=[pos[(i+k)%n] for k in range(-3,4)]
+        sm.append((float(np.mean([p[0] for p in w])),float(np.mean([p[1] for p in w]))))
+    return sm
 def smile_clip(frames):
     """frames: list of RGBA uint8. Returns list with the base mouth replaced by a gentle smile (position smoothed over time)."""
     info=[]
@@ -50,3 +62,13 @@ def smile_clip(frames):
         m=inf[2] if inf else np.zeros((Y1-Y0,X1-X0),np.uint8)
         out.append(repaint(f,cx,cy,m))
     return out
+
+def erase_mouth(frames):
+    """Remove the baked-in mouth completely (she has no mouth). Returns the frames and the smoothed mouth track."""
+    tr=track(frames); out=[]
+    for f in frames:
+        m,_=find_mouth(f)
+        full=np.zeros(f.shape[:2],np.uint8); full[Y0:Y1,X0:X1]=m
+        full=cv2.dilate(full,np.ones((3,3),np.uint8),iterations=1)
+        o=f.copy(); o[...,:3]=cv2.inpaint(np.ascontiguousarray(f[...,:3]),full,3,cv2.INPAINT_TELEA); out.append(o)
+    return out,tr

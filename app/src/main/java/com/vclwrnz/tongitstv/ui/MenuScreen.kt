@@ -199,7 +199,7 @@ private fun SwapButton(hasCoins: Boolean, onSwap: () -> Unit) {
         at(700f, 1004f, 112f, 70f)
             .clip(shape).background(if (hasCoins) Gold else Color(0xFF6B5A3A))
             .border(if (focused) 5.dp else 2.dp, if (focused) Color.White else Gold, shape)
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged { focused = it.isFocused; if (it.isFocused) MascotCue.look(0.35f, 0.95f) }
             .clickable { SoundFx.click(); onSwap() },
         contentAlignment = Alignment.Center,
     ) { Txt("SWAP", 26f, Ink, FontWeight.Black, center = true) }
@@ -217,7 +217,7 @@ private fun SettingsButton(focusRequester: FocusRequester, onOpen: () -> Unit) {
                 .clip(shape).background(Gold)
                 .border(if (focused) 6.dp else 3.dp, if (focused) Color.White else Gold, shape)
                 .focusRequester(focusRequester)
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged { focused = it.isFocused; if (it.isFocused) MascotCue.look(1f, -1f) }
                 .clickable { SoundFx.click(); onOpen() },
             contentAlignment = Alignment.Center,
         ) {
@@ -239,7 +239,7 @@ private fun HowToButton(focusRequester: FocusRequester, onOpen: () -> Unit) {
                 .clip(shape).background(Gold)
                 .border(if (focused) 6.dp else 3.dp, if (focused) Color.White else Gold, shape)
                 .focusRequester(focusRequester)
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged { focused = it.isFocused; if (it.isFocused) MascotCue.look(1f, -0.85f) }
                 .clickable { SoundFx.click(); onOpen() },
             contentAlignment = Alignment.Center,
         ) {
@@ -483,8 +483,8 @@ private fun RowTile(
         Box(   // the tile's touch and focus area
             Modifier.size(ROW_W.dp, h.dp).clip(shape)
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                .onFocusChanged { focused = it.isFocused }
-                .clickable { SoundFx.click(); onPick() },
+                .onFocusChanged { focused = it.isFocused; if (it.isFocused) MascotCue.look(0.9f, (((y + h / 2f) - 620f) / 300f).coerceIn(-0.8f, 0.9f)) }
+                .clickable { SoundFx.click(); MascotCue.pick(); onPick() },
         )
     }
 }
