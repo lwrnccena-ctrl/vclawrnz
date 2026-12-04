@@ -14,7 +14,7 @@ def load(p):
     a=np.asarray(Image.open(p).convert('RGBA')).astype(np.float32)/255
     a[...,:3]*=a[...,3:4]          # premultiply
     return a
-def flow_mid(a,b,t):
+def flows(a,b):
     # warp both toward time t using Farneback flow on premultiplied RGBA (4 channels -> use gray of rgb + alpha)
     ga=cv2.cvtColor((a[...,:3]*255).astype(np.uint8),cv2.COLOR_RGB2GRAY); gb=cv2.cvtColor((b[...,:3]*255).astype(np.uint8),cv2.COLOR_RGB2GRAY)
     ga=np.dstack([ga,(a[...,3]*255).astype(np.uint8)]); gb=np.dstack([gb,(b[...,3]*255).astype(np.uint8)])
@@ -26,6 +26,8 @@ def flow_mid(a,b,t):
         f=dis.calc(prep(p),prep(q),None)
         return cv2.medianBlur(f.astype(np.float32),5) if False else f
     fab=fl(ga,gb); fba=fl(gb,ga)
+    return a,b,fab,fba
+def mid(a,b,fab,fba,t):
     gx,gy=np.meshgrid(np.arange(W,dtype=np.float32),np.arange(H,dtype=np.float32))
     def samp(img,f,s):
         return cv2.remap(img,gx+f[...,0]*s,gy+f[...,1]*s,cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
@@ -43,9 +45,10 @@ if __name__=='__main__':
     clips=sys.argv[1:] or CLIPS
     for c in clips:
         fr=[load(f'{SRC}/{c}_{i:02d}.webp') for i in range(36)]
-        n=0
+        K=5   # 12 fps source -> 60 fps
         for i in range(36):
-            a=fr[i]; b=fr[(i+1)%36]    # clips loop onto their own start pose (rest -> rest)
-            save(a,f'{DST}/{c}_{2*i:02d}.webp')
-            save(flow_mid(a,b,0.5),f'{DST}/{c}_{2*i+1:02d}.webp')
+            a,b,fab,fba=flows(fr[i],fr[(i+1)%36])
+            save(a,f'{DST}/{c}_{K*i:02d}.webp')
+            for m in range(1,K):
+                save(mid(a,b,fab,fba,m/K),f'{DST}/{c}_{K*i+m:02d}.webp')
         print(c,'done',flush=True)

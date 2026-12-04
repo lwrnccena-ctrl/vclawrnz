@@ -46,9 +46,9 @@ import kotlin.random.Random
  * then post-processed:
  *   - the left, right, top and bottom edges of every frame are feathered, so the hair and dress fade out softly instead of
  *     ending in a hard cut line;
- *   - an in-between frame was generated for every pair (optical flow), so each clip is 72 frames at 24 fps (3 s) instead of
+ *   - four in-between frames were generated for every pair (optical flow), so each clip is 180 frames at 60 fps (3 s) instead of
  *     36 frames at 12 fps. On top of that, neighbouring frames are cross-faded at the screen's refresh rate.
- * Frames are in assets/mascot/<clip>_00..71.webp, 440 x 360, and every clip starts and ends on the same rest pose, so clips join
+ * Frames are in assets/mascot/<clip>_000..179.webp, 440 x 360, and every clip starts and ends on the same rest pose, so clips join
  * without a jump. She loops idle for a few seconds, plays a random action (never the same twice in a row), then goes back to idle.
  * A sliding window of frames is decoded in the background, so it stays light on weak TV boxes. In low graphics she holds one frame.
  */
@@ -58,9 +58,9 @@ internal const val MASCOT_SCALE = 0.70f   // 1.0 = 440 x 360. Bigger covers more
 internal const val MASCOT_X = 150f - 220f * MASCOT_SCALE   // her body centre sits over your portrait (it spans x = 90..184)
 internal const val MASCOT_Y = 988f - 360f * MASCOT_SCALE   // her faded bottom edge ends at the top of the bottom bar
 
-private const val FRAMES = 72
-private const val FPS = 24f
-private const val AHEAD = 14   // frames kept decoded in front of the playhead
+private const val FRAMES = 180
+private const val FPS = 60f
+private const val AHEAD = 24   // frames kept decoded in front of the playhead
 private val IDLES = listOf("idle_a", "idle_b")
 private val ACTIONS = listOf("wave", "peace", "wink", "laugh", "shy", "kiss")
 
@@ -120,7 +120,7 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
                 if (p >= FRAMES - AHEAD - 2) {
                     for (i in 0..AHEAD) { loadFrame(ctx, nx, i); keep.add(frameKey(nx, i)) }
                 }
-                if (frameCache.size > 3 * AHEAD) {
+                if (frameCache.size > 2 * AHEAD + 10) {
                     val drop = frameCache.keys.filter { it !in keep }
                     for (k in drop) frameCache.remove(k)
                 }
