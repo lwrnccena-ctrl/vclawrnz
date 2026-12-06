@@ -50,13 +50,15 @@ import kotlin.math.sin
 /*
  * The menu mascot: Elisabeth, rendered straight from her FBX: her own skeleton, skin weights, face shapes and toon textures.
  *
- * What the clips are (assets/mascot/<clip>_NN.webp, 60 fps, one picture per frame, each rendered, not interpolated; every clip's pictures are
+ * What the clips are (assets/mascot/<clip>_NN.webp, 30 fps, one picture per frame, each rendered, not interpolated; every clip's pictures are
  * trimmed to the part of the 840 x 600 frame she actually uses, see CROPS):
  *   idle_a, idle_b   she breathes, shifts her weight, blinks; her hair and skirt swing by spring physics (they loop and alternate)
  *   wave, cheer, shy, think, surprised, happy, wink, peace, annoyed   real arm poses (two-bone IK on her arm bones), hand poses on her
  *                    finger bones, and her own face shapes (eyes, brows, blush); the hair and skirt follow her movement
+ *   hello, lets_play, how_is_your_day, welcome_back, good_luck, nice_to_meet_you   she talks (no sound): her own A E I O U mouth shapes
+ *                    in time with the words, plus a gesture. The mouth is hidden in every other clip, so it fades in and out with the 0.2 s dissolve.
  *   sleepy, petted   loops: eyes closing and nodding off / a head pat (eyes smiling shut, leaning in)
- * She has no mouth (it was painted out of her face texture). Nothing is drawn on top of her pictures: the hearts, notes, "!" and so on
+ * Her mouth is hidden in every clip except the talking ones (its lips are drawn in plain skin colour there). Nothing is drawn on top of her pictures: the hearts, notes, "!" and so on
  * are separate little effects around her.
  *
  * How she is used: she stands in the free left half of the menu pages (home, Choose Mode, online), behind the bottom bar: the frame ends
@@ -64,15 +66,15 @@ import kotlin.math.sin
  *   - she idles; every 8-14 s she does something by herself;
  *   - tap her: a random reaction; tap quickly many times: she gets annoyed;
  *   - hold her (or stroke her by dragging): she is petted, until you let go;
- *   - pick a tile: she cheers; leave her alone for a minute: she falls asleep and wakes up startled.
- * Clips cross-fade into each other.
+ *   - say hello when she appears (welcome back when the menu returns after a game); pick a tile: she cheers or says let's play; leave her alone for a minute: she falls asleep and wakes up startled.
+ * Clips cross-fade into each other; on a 60 Hz screen the 30 fps pictures are also blended frame to frame, so the motion looks smooth.
  *
  * Keeping the GPU calm (nothing is animated live: she is pictures, so the work is decoding them and getting them onto the GPU):
  *   - pictures are decoded on background threads straight into GPU (hardware) bitmaps, so the drawing thread never uploads a texture;
- *   - only a small window of frames around the playhead is kept, and frames of the clip that is playing next are decoded ahead of time;
+ *   - only a small window of frames around the playhead is kept, and the start of the clip that plays next is decoded ahead of time;
  *   - the empty space around her is trimmed away (about 40% fewer pixels);
- *   - low graphics uses its own small set (assets/mascot_lo: half size, 30 fps, 1/8 of the pixels of normal) and no effects or blending,
- *     and she still reacts to taps, pats and picks.
+ *   - the same 30 fps set is used for every graphics mode; low graphics just skips the effects and the frame-to-frame blending, and she
+ *     still reacts to taps, pats and picks.
  */
 
 /** Where she stands (1920 x 1080 page space). The picture is 840 x 600 and is shown 880 wide. */
@@ -82,34 +84,45 @@ internal const val MASCOT_X = 415f - MASCOT_W / 2f
 internal const val MASCOT_FLOOR = 975f                     // the gold line at the top of the bottom bar: the picture ends here
 internal const val MASCOT_Y = MASCOT_FLOOR - MASCOT_H
 
-private const val FPS = 60f
-private const val AHEAD = 16          // frames kept decoded in front of the playhead (0.27 s; low graphics: 8 frames = 0.27 s too)
+private const val FPS = 30f
+private const val AHEAD = 12          // frames kept decoded in front of the playhead (0.4 s)
 private const val FW = 840f           // picture size in pixels
 private const val FH = 600f
 private const val FADE = 0.2f         // seconds of cross-fade between clips
 
 private val CLIPS = mapOf(
-    "idle_a" to 300, "idle_b" to 300, "wave" to 171, "cheer" to 114, "shy" to 180, "think" to 180, "surprised" to 120,
-    "happy" to 162, "wink" to 144, "peace" to 150, "sleepy" to 240, "annoyed" to 150, "petted" to 240,
+    "idle_a" to 150, "idle_b" to 150, "wave" to 86, "cheer" to 57, "shy" to 90, "think" to 90, "surprised" to 60,
+    "happy" to 81, "wink" to 72, "peace" to 75, "sleepy" to 120, "annoyed" to 75, "petted" to 120,
+    "hello" to 63, "lets_play" to 63, "how_is_your_day" to 90, "welcome_back" to 75, "good_luck" to 63, "nice_to_meet_you" to 87,
 )
 /** Where each clip's trimmed pictures sit in the 840 x 600 frame: x, y, width, height (pixels, all even). */
 private val CROPS = mapOf(
     "idle_a" to intArrayOf(102, 144, 634, 456),
     "idle_b" to intArrayOf(102, 144, 634, 456),
     "wave" to intArrayOf(100, 12, 702, 588),
-    "cheer" to intArrayOf(112, 0, 632, 600),
+    "cheer" to intArrayOf(114, 0, 630, 600),
     "shy" to intArrayOf(0, 142, 734, 458),
-    "think" to intArrayOf(108, 146, 664, 454),
-    "surprised" to intArrayOf(110, 146, 650, 454),
+    "think" to intArrayOf(110, 146, 662, 454),
+    "surprised" to intArrayOf(106, 146, 660, 454),
     "happy" to intArrayOf(38, 130, 702, 470),
     "wink" to intArrayOf(10, 146, 726, 454),
     "peace" to intArrayOf(38, 146, 702, 454),
     "sleepy" to intArrayOf(82, 142, 712, 458),
-    "annoyed" to intArrayOf(108, 146, 690, 454),
-    "petted" to intArrayOf(118, 144, 722, 456),
+    "annoyed" to intArrayOf(110, 146, 680, 454),
+    "petted" to intArrayOf(124, 144, 716, 456),
+    "hello" to intArrayOf(118, 146, 686, 454),
+    "lets_play" to intArrayOf(72, 142, 662, 458),
+    "how_is_your_day" to intArrayOf(104, 146, 708, 454),
+    "welcome_back" to intArrayOf(74, 142, 702, 458),
+    "good_luck" to intArrayOf(114, 144, 656, 456),
+    "nice_to_meet_you" to intArrayOf(72, 144, 726, 456),
 )
 private val LOOPING = setOf("idle_a", "idle_b", "sleepy", "petted")
-private val REACTIONS = listOf("wave", "cheer", "shy", "think", "surprised", "happy", "wink", "peace")
+private val REACTIONS = listOf(
+    "wave", "cheer", "shy", "think", "surprised", "happy", "wink", "peace",
+    "hello", "lets_play", "how_is_your_day", "good_luck", "nice_to_meet_you",   // she talks: her mouth shapes in time with the words (no sound)
+)
+private var greeted = false      // she says hello the first time she appears, welcome back after that
 private val FX_NAMES = listOf("fx_heart", "fx_note", "fx_exclaim", "fx_drop", "fx_z", "fx_anger", "fx_question", "fx_star")
 
 /** Ways the rest of the menu talks to her. Safe to call from anywhere. */
@@ -125,13 +138,15 @@ internal object MascotCue {
     internal fun release() { queue.add(4) }
     internal fun dragStart() { queue.add(5) }
     internal fun dragEnd() { queue.add(6) }
+    internal fun greet() { queue.add(7) }
     internal fun drag(dx: Float) { lean = (lean + dx * 0.6f).coerceIn(-1f, 1f) }
 }
 
 private val frameCache = ConcurrentHashMap<String, ImageBitmap>()
 private val fxCache = ConcurrentHashMap<String, ImageBitmap>()
 
-private fun frameKey(clip: String, i: Int, lo: Boolean): String = (if (lo) "mascot_lo/%s_%02d.webp" else "mascot/%s_%02d.webp").format(clip, i)
+@Suppress("UNUSED_PARAMETER")
+private fun frameKey(clip: String, i: Int, lo: Boolean): String = "mascot/%s_%02d.webp".format(clip, i)
 
 /** Decodes a picture straight into GPU memory (a hardware bitmap) where the device allows it, so drawing it never stalls on an upload. */
 private fun decodePicture(ctx: Context, path: String): ImageBitmap? {
@@ -171,9 +186,9 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
     if (!visible && fade.value <= 0.001f) return
     val ctx = LocalContext.current
     val low = GameSettings.lowGraphics
-    val lo = low                                              // low graphics: the small 30 fps set
-    val fps = if (lo) FPS / 2f else FPS
-    val aheadN = if (lo) AHEAD / 2 else AHEAD
+    val lo = false                                            // one 30 fps set for every graphics mode (kept as a flag in the helpers)
+    val fps = FPS
+    val aheadN = AHEAD
     fun cnt(clip: String): Int { val n = CLIPS[clip] ?: 1; return if (lo) (n + 1) / 2 else n }
     val clipName = remember { mutableStateOf("idle_a") }     // the clip being played
     val pos = remember { mutableStateOf(0f) }                // frame position in that clip
@@ -210,13 +225,17 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
                     val o = if (c == "idle_a") "idle_b" else "idle_a"
                     for (i in 0..3) { loadFrame(ctx, o, i, lo); keep.add(frameKey(o, i, lo)) }
                 }
-                // frames of the other mode (normal <-> low graphics) are no longer needed
-                val drop = frameCache.keys.filter { it !in keep && (frameCache.size > 2 * aheadN + 8 || it.startsWith(if (lo) "mascot/" else "mascot_lo/")) }
-                for (k in drop) frameCache.remove(k)
+                if (frameCache.size > 2 * aheadN + 8) {
+                    val drop = frameCache.keys.filter { it !in keep }
+                    for (k in drop) frameCache.remove(k)
+                }
             }
             delay(12)
         }
     }
+
+    // She greets you whenever she appears (the menu comes back after a game).
+    LaunchedEffect(Unit) { MascotCue.greet() }
 
     // Scheduler: advances the clip and decides what she does.
     LaunchedEffect(low) {
@@ -260,7 +279,8 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
                     sinceCue = 0f
                     val sleeping = cur == "sleepy"
                     when (cue) {
-                        1 -> react(if (sleeping) "surprised" else "cheer")
+                        1 -> react(if (sleeping) "surprised" else if (kotlin.random.Random.nextBoolean()) "cheer" else "lets_play")
+                        7 -> { react(if (greeted) "welcome_back" else "hello"); greeted = true }
                         2 -> {
                             taps.add(clock)
                             taps.removeAll { clock - it > 6f }
@@ -333,7 +353,7 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
             val n = cnt(c)
             val p = pos.value
             val i0 = p.toInt().coerceIn(0, n - 1)
-            val f = if (lo) 0f else p - i0
+            val f = if (low) 0f else p - i0
             // draws one trimmed picture of a clip where it belongs in her frame
             fun pic(clip: String, img: ImageBitmap, alpha: Float) {
                 val cr = CROPS[clip] ?: return

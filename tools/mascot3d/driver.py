@@ -2,7 +2,7 @@ import sys, os, math, time
 sys.path.insert(0,os.path.dirname(__file__))
 import numpy as np
 import rig, anim, clips as C, r3d, frame as FR
-FPS=60
+FPS=30
 def run(S,clip,frames=None,pre=None,ss=2,every=1,save=None):
     """Simulate secondary motion (60 Hz) and render the clip. Yields (frame index, image)."""
     R=S.R; sec=anim.Secondary(R,seed=clip.seed)
@@ -21,7 +21,7 @@ def run(S,clip,frames=None,pre=None,ss=2,every=1,save=None):
         if t>=-1e-9 and abs(fi-round(fi))<1e-6 and int(round(fi))<N and int(round(fi))%every==0:
             f=int(round(fi))
             delta,tr,glob,sh=C.eval_pose(R,clip,t,sec.deltas())
-            img=FR.frame_glob(S,delta,tr,sh,glob,ss=ss)
+            img=FR.frame_glob(S,delta,tr,sh,glob,ss=ss,mouth=getattr(clip,'mouth',False))
             if save: save(f,img); out.append(f)
             else: out.append((f,img))
     return out

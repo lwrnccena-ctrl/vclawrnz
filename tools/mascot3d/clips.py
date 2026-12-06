@@ -22,7 +22,7 @@ class Clip:
 class Ctx:
     def __init__(self): self.d={}; self.tr={}; self.shapes={}; self.arms={}; self.hands={}
 REST_ARMS={}
-def hand_pose(side,name,w=1.0,rest='relaxed'):
+def hand_pose(side,name,w=1.0,rest='soft'):
     a=H.HANDS[rest]; b=H.HANDS[name]; mix={f:tuple(np.array(a[f])*(1-w)+np.array(b[f])*w) for f in H.FING}
     return H.curl_delta(side,mix)
 def eval_pose(R,clip,t,sec_deltas=None):
@@ -30,7 +30,7 @@ def eval_pose(R,clip,t,sec_deltas=None):
     ctx=Ctx(); d,tr=life(t,clip.period,clip.phase)
     ctx.d=d; ctx.tr=tr
     for k,v in REST_ARMS.items(): addv(ctx.d,k,v)
-    ctx.hands={'Left':hand_pose('Left','relaxed'),'Right':hand_pose('Right','relaxed')}
+    ctx.hands={'Left':hand_pose('Left','soft'),'Right':hand_pose('Right','soft')}
     # blink
     bl=0.0
     for t0 in clip.blinks:
@@ -45,7 +45,7 @@ def eval_pose(R,clip,t,sec_deltas=None):
     glob={}
     for side in ('Left','Right'):
         sg=1.0 if side=='Left' else -1.0
-        rest=dict(w=0.0,target=(sg*5.0,110.0,17.0),pole=(sg*1.0,-0.7,-0.5),roll=-sg*12.0)   # clasped in front of the waist, clear of the dress
+        rest=dict(w=0.0,target=(sg*6.0,110.0 if sg>0 else 108.5,17.5 if sg>0 else 18.0),pole=(sg*0.8,-0.7,-0.5),roll=sg*75.0)   # hands resting one over the other in front of the waist, relaxed, clear of the dress
         spec=ctx.arms.get(side,rest)
         w=min(max(spec['w'],0.0),1.0)
         tgt=np.array(rest['target'])*(1-w)+np.array(spec['target'])*w

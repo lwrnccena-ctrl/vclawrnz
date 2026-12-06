@@ -2,8 +2,8 @@ Elisabeth is rendered straight from her FBX (skeleton, skin weights, face shapes
   render.c   toon rasteriser (gcc -O3 -shared -fPIC -o librender.so render.c -lm)
   fbxparse.py, rig.py   FBX reader, skeleton, skinning, face shapes, arm IK
   hands.py   finger presets    anim.py   curves, idle layer, spring physics for hair and skirt
-  clips.py, clipdefs.py   the actions (wave, cheer, shy, think, surprised, happy, wink, peace, annoyed, sleepy, petted)
+  clips.py, clipdefs.py   the actions and the talking clips (wave, cheer, shy, think, surprised, happy, wink, peace, annoyed, sleepy, petted)
   r3d.py, frame.py, driver.py, render_all.py   rendering (python3 render_all.py idle_a idle_b wave ...)
 Paths inside point at the folder with the unpacked FBX (mesh.fbx and the textures); edit FB in r3d.py.
 The mouth is removed by painting the lips' triangles in plain skin colour (r3d.py, Scene.__init__).
-crop_all.py trims every clip's pictures to the part of the frame the clip uses (crops.json) and makes the half-size 30 fps set for low graphics.
+crop30.py trims every clip's pictures to the part of the frame the clip uses (crops30.json) and saves the single 30 fps set.

@@ -44,7 +44,7 @@ class Scene:
                 mv=np.linalg.norm(dv,axis=1)>1e-6; vs.update(ii[mv].tolist())
         vm=np.zeros(len(f.V),bool); vm[list(vs)]=True
         self.flat['face']=np.ascontiguousarray((vm[f.tri].any(1)*2).astype(np.uint8))   # 2 = solid skin colour, no outline
-    def render(self,W,H,scale,cx,cy,delta=None,trans=None,shapes=None,yaw=0.0,glob=None,ss=2,light=(-0.35,0.45,0.82),outline=0.22,ocol=(0.23,0.07,0.10),thresh=0.5,order=('body','hair','face')):
+    def render(self,W,H,scale,cx,cy,delta=None,trans=None,shapes=None,yaw=0.0,glob=None,mouth=False,ss=2,light=(-0.35,0.45,0.82),outline=0.22,ocol=(0.23,0.07,0.10),thresh=0.5,order=('body','hair','face')):
         G=rig.pose_mats(self.R,delta,trans,glob)
         Ws,Hs=W*ss,H*ss; rgba=np.zeros((Hs,Ws,4),np.float32); z=np.full((Hs,Ws),1e30,np.float32)
         L=np.array(light,np.float32); L/=np.linalg.norm(L); oc=np.array(ocol,np.float32); tint=np.array([1,1,1],np.float32)
@@ -65,7 +65,7 @@ class Scene:
                     ctypes.c_float(scale*ss),ctypes.c_float(cx),ctypes.c_float(cy),ctypes.c_int(mode),ctypes.c_float(outline),fp(oc),fp(L),
                     ctypes.c_int(t1.shape[1]),ctypes.c_int(t1.shape[0]),fp(t1),ctypes.c_int(t2.shape[1]),ctypes.c_int(t2.shape[0]),fp(t2),
                     ctypes.c_int(t3.shape[1] if t3 is not None else 0),ctypes.c_int(t3.shape[0] if t3 is not None else 0),fp(t3) if t3 is not None else None,
-                    ctypes.c_float(thresh),ctypes.c_int(1 if t3 is not None else 0),ctypes.c_float(-0.0),fp(tint),idb,(self.flat[n].ctypes.data_as(ctypes.POINTER(ctypes.c_ubyte)) if n in self.flat else None),fp(self.skin))
+                    ctypes.c_float(thresh),ctypes.c_int(1 if t3 is not None else 0),ctypes.c_float(-0.0),fp(tint),idb,(self.flat[n].ctypes.data_as(ctypes.POINTER(ctypes.c_ubyte)) if (n in self.flat and not mouth) else None),fp(self.skin))
         # downsample with premultiplied alpha
         a=rgba[...,3:4]; pm=np.concatenate([rgba[...,:3]*a,a],2)
         if ss>1: pm=cv2.resize(pm,(W,H),interpolation=cv2.INTER_AREA)
