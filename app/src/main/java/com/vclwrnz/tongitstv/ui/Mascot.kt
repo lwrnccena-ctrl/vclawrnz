@@ -1,7 +1,9 @@
 package com.vclwrnz.tongitstv.ui
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -48,7 +50,8 @@ import kotlin.math.sin
 /*
  * The menu mascot: Elisabeth, rendered straight from her FBX: her own skeleton, skin weights, face shapes and toon textures.
  *
- * What the clips are (assets/mascot/<clip>_NN.webp, 840 x 600, 60 fps, one picture per frame, each rendered, not interpolated):
+ * What the clips are (assets/mascot/<clip>_NN.webp, 60 fps, one picture per frame, each rendered, not interpolated; every clip's pictures are
+ * trimmed to the part of the 840 x 600 frame she actually uses, see CROPS):
  *   idle_a, idle_b   she breathes, shifts her weight, blinks; her hair and skirt swing by spring physics (they loop and alternate)
  *   wave, cheer, shy, think, surprised, happy, wink, peace, annoyed   real arm poses (two-bone IK on her arm bones), hand poses on her
  *                    finger bones, and her own face shapes (eyes, brows, blush); the hair and skirt follow her movement
@@ -62,8 +65,14 @@ import kotlin.math.sin
  *   - tap her: a random reaction; tap quickly many times: she gets annoyed;
  *   - hold her (or stroke her by dragging): she is petted, until you let go;
  *   - pick a tile: she cheers; leave her alone for a minute: she falls asleep and wakes up startled.
- * Clips cross-fade into each other. In low graphics she plays at 30 fps (every second picture is used and shown as is), with no effects and no
- * blending between neighbouring frames: half the decoding and half the drawing, and she still reacts to taps, pats and picks.
+ * Clips cross-fade into each other.
+ *
+ * Keeping the GPU calm (nothing is animated live: she is pictures, so the work is decoding them and getting them onto the GPU):
+ *   - pictures are decoded on background threads straight into GPU (hardware) bitmaps, so the drawing thread never uploads a texture;
+ *   - only a small window of frames around the playhead is kept, and frames of the clip that is playing next are decoded ahead of time;
+ *   - the empty space around her is trimmed away (about 40% fewer pixels);
+ *   - low graphics uses its own small set (assets/mascot_lo: half size, 30 fps, 1/8 of the pixels of normal) and no effects or blending,
+ *     and she still reacts to taps, pats and picks.
  */
 
 /** Where she stands (1920 x 1080 page space). The picture is 840 x 600 and is shown 880 wide. */
@@ -74,7 +83,7 @@ internal const val MASCOT_FLOOR = 975f                     // the gold line at t
 internal const val MASCOT_Y = MASCOT_FLOOR - MASCOT_H
 
 private const val FPS = 60f
-private const val AHEAD = 16          // frames kept decoded in front of the playhead (0.27 s)
+private const val AHEAD = 16          // frames kept decoded in front of the playhead (0.27 s; low graphics: 8 frames = 0.27 s too)
 private const val FW = 840f           // picture size in pixels
 private const val FH = 600f
 private const val FADE = 0.2f         // seconds of cross-fade between clips
@@ -82,6 +91,22 @@ private const val FADE = 0.2f         // seconds of cross-fade between clips
 private val CLIPS = mapOf(
     "idle_a" to 300, "idle_b" to 300, "wave" to 171, "cheer" to 114, "shy" to 180, "think" to 180, "surprised" to 120,
     "happy" to 162, "wink" to 144, "peace" to 150, "sleepy" to 240, "annoyed" to 150, "petted" to 240,
+)
+/** Where each clip's trimmed pictures sit in the 840 x 600 frame: x, y, width, height (pixels, all even). */
+private val CROPS = mapOf(
+    "idle_a" to intArrayOf(102, 144, 634, 456),
+    "idle_b" to intArrayOf(102, 144, 634, 456),
+    "wave" to intArrayOf(100, 12, 702, 588),
+    "cheer" to intArrayOf(112, 0, 632, 600),
+    "shy" to intArrayOf(0, 142, 734, 458),
+    "think" to intArrayOf(108, 146, 664, 454),
+    "surprised" to intArrayOf(110, 146, 650, 454),
+    "happy" to intArrayOf(38, 130, 702, 470),
+    "wink" to intArrayOf(10, 146, 726, 454),
+    "peace" to intArrayOf(38, 146, 702, 454),
+    "sleepy" to intArrayOf(82, 142, 712, 458),
+    "annoyed" to intArrayOf(108, 146, 690, 454),
+    "petted" to intArrayOf(118, 144, 722, 456),
 )
 private val LOOPING = setOf("idle_a", "idle_b", "sleepy", "petted")
 private val REACTIONS = listOf("wave", "cheer", "shy", "think", "surprised", "happy", "wink", "peace")
@@ -106,28 +131,39 @@ internal object MascotCue {
 private val frameCache = ConcurrentHashMap<String, ImageBitmap>()
 private val fxCache = ConcurrentHashMap<String, ImageBitmap>()
 
-private fun frameKey(clip: String, i: Int): String = "mascot/%s_%02d.webp".format(clip, i)
+private fun frameKey(clip: String, i: Int, lo: Boolean): String = (if (lo) "mascot_lo/%s_%02d.webp" else "mascot/%s_%02d.webp").format(clip, i)
 
-private fun loadFrame(ctx: Context, clip: String, i: Int) {
-    val k = frameKey(clip, i)
+/** Decodes a picture straight into GPU memory (a hardware bitmap) where the device allows it, so drawing it never stalls on an upload. */
+private fun decodePicture(ctx: Context, path: String): ImageBitmap? {
+    try {
+        ctx.assets.open(path).use { st ->
+            val o = BitmapFactory.Options()
+            if (Build.VERSION.SDK_INT >= 26) o.inPreferredConfig = Bitmap.Config.HARDWARE
+            val b = BitmapFactory.decodeStream(st, null, o)
+            if (b != null) return b.asImageBitmap()
+        }
+    } catch (_: Throwable) { }
+    return try { ctx.assets.open(path).use { BitmapFactory.decodeStream(it)?.asImageBitmap() } } catch (_: Throwable) { null }
+}
+
+private fun loadFrame(ctx: Context, clip: String, i: Int, lo: Boolean) {
+    val k = frameKey(clip, i, lo)
     if (frameCache.containsKey(k)) return
-    val bmp = try {
-        ctx.assets.open(k).use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
-    } catch (_: Throwable) { null } ?: return
+    val bmp = decodePicture(ctx, k) ?: return
     frameCache[k] = bmp
 }
 
 private fun loadFx(ctx: Context) {
     for (n in FX_NAMES) {
         if (fxCache.containsKey(n)) continue
-        val b = try { ctx.assets.open("mascot_fx/$n.png").use { BitmapFactory.decodeStream(it)?.asImageBitmap() } } catch (_: Throwable) { null }
+        val b = decodePicture(ctx, "mascot_fx/$n.png")
         if (b != null) fxCache[n] = b
     }
 }
 
 /**
  * The mascot. (x, y) is the top-left of her picture, [scale] 1 = 880 design units wide. [visible] fades her in and out; while she is
- * fully hidden nothing is decoded or animated.
+ * fully hidden nothing is decoded or animated (the decoded frames stay in memory, so she is instantly there when she comes back).
  */
 @Composable
 internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float = 1f, visible: Boolean = true) {
@@ -135,6 +171,10 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
     if (!visible && fade.value <= 0.001f) return
     val ctx = LocalContext.current
     val low = GameSettings.lowGraphics
+    val lo = low                                              // low graphics: the small 30 fps set
+    val fps = if (lo) FPS / 2f else FPS
+    val aheadN = if (lo) AHEAD / 2 else AHEAD
+    fun cnt(clip: String): Int { val n = CLIPS[clip] ?: 1; return if (lo) (n + 1) / 2 else n }
     val clipName = remember { mutableStateOf("idle_a") }     // the clip being played
     val pos = remember { mutableStateOf(0f) }                // frame position in that clip
     val fromClip = remember { mutableStateOf("") }           // the clip we are cross-fading out of, and where it stopped
@@ -142,40 +182,37 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
     val fromA = remember { mutableStateOf(0f) }              // how much of the old clip is still visible (1 -> 0)
     val spark = remember { mutableStateOf(0f) }
     val held = remember { arrayOfNulls<ImageBitmap>(1) }
-    val stillReady = remember { mutableStateOf(false) }
+    val heldClip = remember { arrayOf("idle_a") }
     val leanState = remember { mutableStateOf(0f) }
-    val step = if (low) 2 else 1                     // low graphics: 30 fps = every second picture
-    val aheadN = if (low) AHEAD / 2 else AHEAD
 
     // Decoder: keeps the next few frames of the playing clip ready (and the first frames of whatever comes next).
     LaunchedEffect(low) {
         if (!low) withContext(Dispatchers.Default) { loadFx(ctx) }
         while (true) {
             val c = clipName.value
-            val n = CLIPS[c] ?: 1
-            val p = (pos.value.toInt().coerceIn(0, n - 1) / step) * step
+            val n = cnt(c)
+            val p = pos.value.toInt().coerceIn(0, n - 1)
             val fc = fromClip.value
             val ff = fromFrame.value
             withContext(Dispatchers.Default) {
                 val keep = HashSet<String>()
                 val todo = ArrayList<Int>()
                 for (d in 0..aheadN) {
-                    val i = if (LOOPING.contains(c)) (p + d * step) % n else min(p + d * step, n - 1)
-                    keep.add(frameKey(c, i))
-                    if (!frameCache.containsKey(frameKey(c, i))) todo.add(i)
+                    val i = if (LOOPING.contains(c)) (p + d) % n else min(p + d, n - 1)
+                    keep.add(frameKey(c, i, lo))
+                    if (!frameCache.containsKey(frameKey(c, i, lo))) todo.add(i)
                 }
                 // decode the missing ones on several threads at once, so 60 frames a second are easy to keep up with
-                coroutineScope { todo.map { i -> async { loadFrame(ctx, c, i) } }.awaitAll() }
-                if (fc.isNotEmpty()) keep.add(frameKey(fc, ff))
+                coroutineScope { todo.map { i -> async { loadFrame(ctx, c, i, lo) } }.awaitAll() }
+                if (fc.isNotEmpty()) keep.add(frameKey(fc, ff, lo))
                 // idle clips loop into each other: have the start of the other one ready
-                if (c.startsWith("idle") && p >= n - (aheadN + 2) * step) {
+                if (c.startsWith("idle") && p >= n - aheadN - 2) {
                     val o = if (c == "idle_a") "idle_b" else "idle_a"
-                    for (k in 0..3) { loadFrame(ctx, o, k * step); keep.add(frameKey(o, k * step)) }
+                    for (i in 0..3) { loadFrame(ctx, o, i, lo); keep.add(frameKey(o, i, lo)) }
                 }
-                if (frameCache.size > 2 * aheadN + 8) {
-                    val drop = frameCache.keys.filter { it !in keep }
-                    for (k in drop) frameCache.remove(k)
-                }
+                // frames of the other mode (normal <-> low graphics) are no longer needed
+                val drop = frameCache.keys.filter { it !in keep && (frameCache.size > 2 * aheadN + 8 || it.startsWith(if (lo) "mascot/" else "mascot_lo/")) }
+                for (k in drop) frameCache.remove(k)
             }
             delay(12)
         }
@@ -198,7 +235,7 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
         var fa = 0f
         fun switchTo(name: String) {
             if (name == cur) return
-            fromClip.value = cur; fromFrame.value = (t.toInt().coerceIn(0, (CLIPS[cur] ?: 1) - 1) / step) * step
+            fromClip.value = cur; fromFrame.value = t.toInt().coerceIn(0, cnt(cur) - 1)
             fa = 1f; fromA.value = 1f
             cur = name; t = 0f; clipName.value = cur
         }
@@ -210,11 +247,11 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
             if (lastNs != 0L) {
                 val dt = ((ns - lastNs) / 1_000_000_000f).coerceAtMost(0.1f)
                 clock += dt
-                val n = CLIPS[cur] ?: 1
+                val n = cnt(cur)
                 // --- play (wait briefly if the frame we are about to show is not decoded yet)
-                val ni = (t.toInt() / step + 1) * step
+                val ni = t.toInt() + 1
                 val needIdx = if (LOOPING.contains(cur)) ni % n else min(ni, n - 1)
-                if (frameCache.containsKey(frameKey(cur, needIdx)) || stalledMs > 1500f) { t += dt * FPS; stalledMs = 0f } else stalledMs += dt * 1000f
+                if (frameCache.containsKey(frameKey(cur, needIdx, lo)) || stalledMs > 1500f) { t += dt * fps; stalledMs = 0f } else stalledMs += dt * 1000f
                 spark.value = (spark.value + dt / 12f) % 1f
                 if (fa > 0f) { fa = max(0f, fa - dt / FADE); fromA.value = fa }
                 // --- cues from the menu
@@ -260,11 +297,11 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
                 }
             }
             lastNs = ns
-            val n2 = CLIPS[cur] ?: 1
+            val n2 = cnt(cur)
             if (t >= n2) {
                 if (cur.startsWith("idle")) {            // idle clips alternate
                     val other = if (cur == "idle_a") "idle_b" else "idle_a"
-                    fromClip.value = cur; fromFrame.value = ((n2 - 1) / step) * step; fa = 1f; fromA.value = 1f
+                    fromClip.value = cur; fromFrame.value = n2 - 1; fa = 1f; fromA.value = 1f
                     cur = other; t -= n2; clipName.value = cur
                 } else t -= n2                            // sleepy / petted loop
             }
@@ -290,33 +327,38 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
             }
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val ready = stillReady.value   // read so the canvas redraws when the still frame arrives (low graphics)
             val kx = size.width / FW
             val ky = size.height / FH
-            val dst = IntSize(size.width.roundToInt(), size.height.roundToInt())
             val c = clipName.value
-            val n = CLIPS[c] ?: 1
+            val n = cnt(c)
             val p = pos.value
-            val i0 = (p.toInt().coerceIn(0, n - 1) / step) * step
-            val f = if (low) 0f else p - i0
+            val i0 = p.toInt().coerceIn(0, n - 1)
+            val f = if (lo) 0f else p - i0
+            // draws one trimmed picture of a clip where it belongs in her frame
+            fun pic(clip: String, img: ImageBitmap, alpha: Float) {
+                val cr = CROPS[clip] ?: return
+                drawImage(
+                    img, dstOffset = IntOffset((cr[0] * kx).roundToInt(), (cr[1] * ky).roundToInt()),
+                    dstSize = IntSize((cr[2] * kx).roundToInt(), (cr[3] * ky).roundToInt()), alpha = alpha.coerceIn(0f, 1f),
+                    filterQuality = FilterQuality.Medium,
+                )
+            }
             rotate(leanState.value * 3f, Offset(size.width / 2f, size.height)) {
                 // the clip we are fading out of (drawn first, the new clip fades in over it)
                 val fc = fromClip.value
-                if (fc.isNotEmpty() && fromA.value > 0.003f) {
-                    val old = frameCache[frameKey(fc, fromFrame.value)]
-                    if (old != null) drawImage(old, dstSize = dst, filterQuality = FilterQuality.Medium)
-                }
-                val a = frameCache[frameKey(c, i0)]
-                val fadeIn = if (fc.isNotEmpty() && fromA.value > 0.003f) 1f - fromA.value else 1f
+                val fading = fc.isNotEmpty() && fromA.value > 0.003f
+                if (fading) { val old = frameCache[frameKey(fc, fromFrame.value, lo)]; if (old != null) pic(fc, old, 1f) }
+                val a = frameCache[frameKey(c, i0, lo)]
+                val fadeIn = if (fading) 1f - fromA.value else 1f
                 if (a != null) {
-                    held[0] = a
-                    drawImage(a, dstSize = dst, alpha = fadeIn, filterQuality = FilterQuality.Medium)
-                    val i1 = if (LOOPING.contains(c)) (i0 + step) % n else min(i0 + step, n - 1)
-                    val b = frameCache[frameKey(c, i1)]
-                    if (b != null && f > 0.02f && i1 != i0) drawImage(b, dstSize = dst, alpha = f * fadeIn, filterQuality = FilterQuality.Medium)
+                    held[0] = a; heldClip[0] = c
+                    pic(c, a, fadeIn)
+                    val i1 = if (LOOPING.contains(c)) (i0 + 1) % n else min(i0 + 1, n - 1)
+                    val b = frameCache[frameKey(c, i1, lo)]
+                    if (b != null && f > 0.02f && i1 != i0) pic(c, b, f * fadeIn)
                 } else {
                     val h = held[0]
-                    if (h != null) drawImage(h, dstSize = dst, filterQuality = FilterQuality.Medium)
+                    if (h != null) pic(heldClip[0], h, 1f)
                 }
             }
             if (!low) drawEffects(c, p / FPS, kx, ky, spark.value)

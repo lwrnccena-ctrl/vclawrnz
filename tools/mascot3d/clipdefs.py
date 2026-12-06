@@ -42,7 +42,7 @@ class Surprised(Clip):
     def action(self,t,c):
         jolt=bell(t,0.0,0.14,1.1,1.9); w=bell(t,0.05,0.35,1.2,2.0)
         for side,sg in (('Left',1),('Right',-1)):
-            c.arms[side]=dict(w=w,target=(sg*7.5,118,11),pole=(sg*1,-0.8,-0.3),roll=-sg*12)
+            c.arms[side]=dict(w=w,target=(sg*8.0,119.0,15.5),pole=(sg*1,-0.8,-0.4),roll=-sg*12)
             c.hands[side]=hand_pose(side,'open',w)
         addv(c.d,'Spine',(-5*jolt,0,0)); addv(c.d,'Spine2',(-5*jolt,0,0)); addv(c.d,'Head',(-6*jolt,0,0))
         c.tr['Hips']=tuple(np.array(c.tr.get('Hips',(0,0,0)))+np.array((0,0,-3*jolt)))
@@ -51,7 +51,7 @@ class Happy(Clip):
     def action(self,t,c):
         w=bell(t,0.0,0.5,2.0,2.7); hop=max(0,S_(2*math.pi*1.4*(t-0.5))) if 0.5<t<1.9 else 0
         for side,sg in (('Left',1),('Right',-1)):
-            c.arms[side]=dict(w=w,target=(sg*4.0,116.5,12.5),pole=(sg*1,-0.9,-0.1),roll=-sg*20)
+            c.arms[side]=dict(w=w,target=(sg*4.5,117.0,17.0),pole=(sg*1,-0.8,-0.4),roll=-sg*20)
             c.hands[side]=hand_pose(side,'soft',w)
         c.tr['Hips']=tuple(np.array(c.tr.get('Hips',(0,0,0)))+np.array((0,1.6*hop,0)))
         addv(c.d,'Head',(2*w,0,-7*w)); addv(c.d,'Spine1',(2*w,0,0))
@@ -85,7 +85,7 @@ class Annoyed(Clip):
     def action(self,t,c):
         w=bell(t,0.0,0.4,1.9,2.5)
         for side,sg in (('Left',1),('Right',-1)):
-            c.arms[side]=dict(w=w,target=(sg*17.5,104.5,-0.5),pole=(sg*1,-0.1,-0.8),roll=sg*5)
+            c.arms[side]=dict(w=w,target=(sg*19.0,108.0,2.0),pole=(sg*1,-0.1,-0.8),roll=sg*5)
             c.hands[side]=hand_pose(side,'fist',w*0.7)
         addv(c.d,'Head',(-3*w,-20*w,3*w+0.8*w*S_(2*math.pi*5*t))); addv(c.d,'Neck',(0,-6*w,0)); addv(c.d,'Spine2',(0,-3*w,0))
         c.shapes['eyebrows_angry']=w; c.shapes['eye_anger']=0.7*w; c.shapes['cheek_red']=0.3*w

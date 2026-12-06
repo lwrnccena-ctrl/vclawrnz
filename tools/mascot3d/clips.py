@@ -45,7 +45,7 @@ def eval_pose(R,clip,t,sec_deltas=None):
     glob={}
     for side in ('Left','Right'):
         sg=1.0 if side=='Left' else -1.0
-        rest=dict(w=0.0,target=(sg*5.5,103.0,12.5),pole=(sg*1.0,-0.9,-0.15),roll=-sg*12.0)
+        rest=dict(w=0.0,target=(sg*5.0,110.0,17.0),pole=(sg*1.0,-0.7,-0.5),roll=-sg*12.0)   # clasped in front of the waist, clear of the dress
         spec=ctx.arms.get(side,rest)
         w=min(max(spec['w'],0.0),1.0)
         tgt=np.array(rest['target'])*(1-w)+np.array(spec['target'])*w
