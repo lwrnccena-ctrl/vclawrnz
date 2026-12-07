@@ -66,6 +66,12 @@ object SoundFx {
         ids["fight"] = p.load(app, R.raw.fight, 1)
         ids["oppfight"] = p.load(app, R.raw.opponentfight, 1)
         ids["fold"] = p.load(app, R.raw.fold, 1)
+        // Elisabeth's voice lines (res/raw/voice_<clip>.ogg): played with her speech card, see mascotVoice()
+        ids["v_hello"] = p.load(app, R.raw.voice_hello, 1)
+        ids["v_lets_play"] = p.load(app, R.raw.voice_lets_play, 1)
+        ids["v_how_is_your_day"] = p.load(app, R.raw.voice_how_is_your_day, 1)
+        ids["v_good_luck"] = p.load(app, R.raw.voice_good_luck, 1)
+        ids["v_nice_to_meet_you"] = p.load(app, R.raw.voice_nice_to_meet_you, 1)
         pool = p
     }
 
@@ -74,6 +80,26 @@ object SoundFx {
         val p = pool ?: return
         val id = ids[name] ?: return
         if (id in loaded) { val v = vol; p.play(id, v, v, 1, 0, 1f) } else pendingId = id
+    }
+
+    @Volatile private var voiceStream = 0
+
+    /** Elisabeth says the line of a talking clip (hello, lets_play, how_is_your_day, good_luck, nice_to_meet_you). Clips without a voice file stay silent. */
+    fun mascotVoice(clip: String) {
+        if (!enabled) return
+        val p = pool ?: return
+        val id = ids["v_$clip"] ?: return
+        if (id !in loaded) return            // not loaded yet: skip, a late voice would not match her mouth
+        stopMascotVoice()
+        val v = vol
+        voiceStream = p.play(id, v, v, 2, 0, 1f)
+    }
+
+    /** Cuts her voice off (she was tapped into another clip, or she left the screen). */
+    fun stopMascotVoice() {
+        val p = pool
+        if (p != null && voiceStream != 0) { try { p.stop(voiceStream) } catch (_: Exception) {} }
+        voiceStream = 0
     }
 
     private fun sine(freq: Float, ms: Int, vol: Float, decay: Float): FloatArray =

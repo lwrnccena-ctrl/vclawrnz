@@ -11,3 +11,5 @@ keystore.properties
 *.bak
 .*_backup/
 *.patch
+*.zip
+__pycache__/

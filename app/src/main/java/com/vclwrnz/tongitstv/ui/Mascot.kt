@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import com.vclwrnz.tongitstv.audio.SoundFx
 import com.vclwrnz.tongitstv.game.GameSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -75,7 +77,7 @@ import kotlin.math.sin
  *   idle_a, idle_b   she breathes, shifts her weight, blinks; her hair and skirt swing by spring physics (they loop and alternate)
  *   wave, cheer, shy, think, surprised, happy, wink, peace, annoyed   real arm poses (two-bone IK on her arm bones), hand poses on her
  *                    finger bones, and her own face shapes (eyes, brows, blush); the hair and skirt follow her movement
- *   hello, lets_play, how_is_your_day, welcome_back, good_luck, nice_to_meet_you   she talks (no sound): her own A E I O U mouth shapes
+ *   hello, lets_play, how_is_your_day, welcome_back, good_luck, nice_to_meet_you   she talks: her own A E I O U mouth shapes
  *                    in time with the words, plus a gesture. The mouth is hidden in every other clip, so it fades in and out with the 0.2 s dissolve.
  *   sleepy, petted   loops: eyes closing and nodding off / a head pat (eyes smiling shut, leaning in)
  * Her mouth is hidden in every clip except the talking ones (its lips are drawn in plain skin colour there). Nothing is drawn on top of her pictures: the hearts, notes, "!" and so on
@@ -142,13 +144,15 @@ private val CROPS = mapOf(
 private val LOOPING = setOf("idle_a", "idle_b", "sleepy", "petted")
 private val REACTIONS = listOf(
     "wave", "cheer", "shy", "think", "surprised", "happy", "wink", "peace",
-    "hello", "lets_play", "how_is_your_day", "good_luck", "nice_to_meet_you",   // she talks: her mouth shapes in time with the words (no sound)
+    "hello", "lets_play", "how_is_your_day", "good_luck", "nice_to_meet_you",   // she talks: her mouth shapes in time with the words, and her voice plays (res/raw/voice_<clip>.ogg)
 )
 // When she speaks in each talking clip (seconds into the clip): the words are revealed between the first two times, the card goes away at the third.
 private val TALK_TIME = mapOf(
-    "hello" to floatArrayOf(0.35f, 0.9f, 1.9f), "lets_play" to floatArrayOf(0.35f, 1.05f, 1.9f), "how_is_your_day" to floatArrayOf(0.3f, 1.5f, 2.8f),
-    "welcome_back" to floatArrayOf(0.35f, 1.3f, 2.3f), "good_luck" to floatArrayOf(0.35f, 0.95f, 1.9f), "nice_to_meet_you" to floatArrayOf(0.35f, 1.6f, 2.7f),
+    "hello" to floatArrayOf(0.35f, 1.25f, 1.95f), "lets_play" to floatArrayOf(0.35f, 1.5f, 2.05f), "how_is_your_day" to floatArrayOf(0.3f, 1.4f, 2.5f),
+    "welcome_back" to floatArrayOf(0.35f, 1.3f, 2.3f), "good_luck" to floatArrayOf(0.35f, 1.5f, 2.05f), "nice_to_meet_you" to floatArrayOf(0.35f, 1.55f, 2.6f),
 )
+// The clips that have a voice file (res/raw/voice_<clip>.ogg). Her voice starts at the first time of TALK_TIME, together with the words of the card.
+private val VOICED = setOf("hello", "lets_play", "how_is_your_day", "good_luck", "nice_to_meet_you")
 private var greeted = false      // she says hello the first time she appears, welcome back after that
 private val FX_NAMES = listOf(
     "fx_heart", "fx_note", "fx_exclaim", "fx_drop", "fx_z", "fx_anger", "fx_question", "fx_star",
@@ -265,6 +269,9 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
         }
     }
 
+    // Leaving the menu (a game starts) silences her.
+    DisposableEffect(Unit) { onDispose { SoundFx.stopMascotVoice() } }
+
     // She greets you whenever she appears (the menu comes back after a game).
     LaunchedEffect(Unit) { MascotCue.greet() }
 
@@ -283,8 +290,11 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
         var dragTime = 0f
         var leanS = 0f
         var fa = 0f
+        var voicedClip = ""
         fun switchTo(name: String) {
             if (name == cur) return
+            if (VOICED.contains(cur)) SoundFx.stopMascotVoice()      // tapped into another clip: cut the voice
+            voicedClip = ""
             fromClip.value = cur; fromFrame.value = t.toInt().coerceIn(0, cnt(cur) - 1)
             fa = 1f; fromA.value = 1f
             cur = name; t = 0f; clipName.value = cur
@@ -302,6 +312,8 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
                 val ni = t.toInt() + 1
                 val needIdx = if (LOOPING.contains(cur)) ni % n else min(ni, n - 1)
                 if (frameCache.containsKey(frameKey(cur, needIdx, lo)) || stalledMs > 1500f) { t += dt * fps; stalledMs = 0f } else stalledMs += dt * 1000f
+                // her voice starts when the words of the card start
+                if (VOICED.contains(cur) && voicedClip != cur && t / fps >= (TALK_TIME[cur]?.get(0) ?: 0.35f)) { voicedClip = cur; SoundFx.mascotVoice(cur) }
                 spark.value = (spark.value + dt / 12f) % 1f
                 if (fa > 0f) { fa = max(0f, fa - dt / FADE); fromA.value = fa }
                 // --- cues from the menu
