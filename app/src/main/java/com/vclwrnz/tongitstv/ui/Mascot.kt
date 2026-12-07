@@ -8,15 +8,23 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -24,12 +32,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.vclwrnz.tongitstv.game.GameSettings
@@ -66,6 +86,8 @@ import kotlin.math.sin
  *   - she idles; every 8-14 s she does something by herself;
  *   - tap her: a random reaction; tap quickly many times: she gets annoyed;
  *   - hold her (or stroke her by dragging): she is petted, until you let go;
+ *   - a playing-card speech bubble shows the words of each talking clip (two ready pictures, see drawBubble), tilted a little, with a trail
+ *     of dots to her; the words are wiped in while she says them;
  *   - say hello when she appears (welcome back when the menu returns after a game); pick a tile: she cheers or says let's play; leave her alone for a minute: she falls asleep and wakes up startled.
  * Clips cross-fade into each other; on a 60 Hz screen the 30 fps pictures are also blended frame to frame, so the motion looks smooth.
  *
@@ -122,8 +144,17 @@ private val REACTIONS = listOf(
     "wave", "cheer", "shy", "think", "surprised", "happy", "wink", "peace",
     "hello", "lets_play", "how_is_your_day", "good_luck", "nice_to_meet_you",   // she talks: her mouth shapes in time with the words (no sound)
 )
+// When she speaks in each talking clip (seconds into the clip): the words are revealed between the first two times, the card goes away at the third.
+private val TALK_TIME = mapOf(
+    "hello" to floatArrayOf(0.35f, 0.9f, 1.9f), "lets_play" to floatArrayOf(0.35f, 1.05f, 1.9f), "how_is_your_day" to floatArrayOf(0.3f, 1.5f, 2.8f),
+    "welcome_back" to floatArrayOf(0.35f, 1.3f, 2.3f), "good_luck" to floatArrayOf(0.35f, 0.95f, 1.9f), "nice_to_meet_you" to floatArrayOf(0.35f, 1.6f, 2.7f),
+)
 private var greeted = false      // she says hello the first time she appears, welcome back after that
-private val FX_NAMES = listOf("fx_heart", "fx_note", "fx_exclaim", "fx_drop", "fx_z", "fx_anger", "fx_question", "fx_star")
+private val FX_NAMES = listOf(
+    "fx_heart", "fx_note", "fx_exclaim", "fx_drop", "fx_z", "fx_anger", "fx_question", "fx_star",
+    "bubble_card", "bubble_text_hello", "bubble_text_lets_play", "bubble_text_how_is_your_day", "bubble_text_welcome_back",
+    "bubble_text_good_luck", "bubble_text_nice_to_meet_you",
+)
 
 /** Ways the rest of the menu talks to her. Safe to call from anywhere. */
 internal object MascotCue {
@@ -382,6 +413,52 @@ internal fun AnimeMascot(x: Float = MASCOT_X, y: Float = MASCOT_Y, scale: Float 
                 }
             }
             if (!low) drawEffects(c, p / FPS, kx, ky, spark.value)
+            drawBubble(c, p / FPS, size.width / MASCOT_W)
+        }
+    }
+}
+
+// ---- The speech card: a playing card with the words, tilted a little, and a trail of dots to her ----------------------------------------
+
+private val CARD_WHITE = Color(0xFFFAF7F0)
+private val CARD_INK = Color(0xFF28181E)
+private val CARD_PLUM = Color(0xFF3A1622)
+private val CARD_RED = Color(0xFFC8283C)
+private val CARD_GOLD = Color(0xFFF2C14E)
+
+/** How visible the card is (0..1) and how far it has popped open, at time [t] of a talking clip. */
+private fun cardVis(clip: String, t: Float): FloatArray {
+    val tm = TALK_TIME[clip] ?: return floatArrayOf(0f, 0f)
+    val inn = ((t - (tm[0] - 0.12f)) / 0.28f).coerceIn(0f, 1f)
+    val out = ((tm[2] - t) / 0.25f).coerceIn(0f, 1f)
+    val pop = 1f - (1f - inn) * (1f - inn) * (1f - inn)
+    return floatArrayOf(min(inn, out), 0.7f + 0.3f * pop + 0.07f * sin(PI.toFloat() * inn))
+}
+
+/**
+ * The speech card, drawn as two pictures (assets/mascot_fx/bubble_card.png: card, suits and the trail of dots; bubble_text_<clip>.png: only
+ * the words): nothing is laid out or drawn as text while she talks, the GPU only scales, fades and wipes two ready textures.
+ * [ku] = pixels per design unit of her box. The pictures are 330 x 235 units and start at (480, 113) in her box.
+ */
+private fun DrawScope.drawBubble(clip: String, t: Float, ku: Float) {
+    val tm = TALK_TIME[clip] ?: return
+    val v = cardVis(clip, t)
+    if (v[0] <= 0.003f) return
+    val card = fx("bubble_card") ?: return
+    val ox = 480f * ku
+    val oy = 113f * ku
+    val off = IntOffset(ox.roundToInt(), oy.roundToInt())
+    val sz = IntSize((330f * ku).roundToInt(), (235f * ku).roundToInt())
+    withTransform({ scale(v[1], v[1], Offset(ox + 105f * ku, oy + 160f * ku)) }) {
+        drawImage(card, dstOffset = off, dstSize = sz, alpha = v[0], filterQuality = FilterQuality.Medium)
+        val words = fx("bubble_text_$clip")
+        val k = ((t - tm[0]) / (tm[1] - tm[0])).coerceIn(0f, 1f)
+        if (words != null && k > 0f) {
+            // the words appear from left to right while she says them
+            val left = ox + 78f * ku
+            clipRect(left, oy, left + 242f * ku * k, oy + 235f * ku) {
+                drawImage(words, dstOffset = off, dstSize = sz, alpha = v[0], filterQuality = FilterQuality.Medium)
+            }
         }
     }
 }

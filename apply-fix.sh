@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/sh
-# Optional cleanup after unzipping mascot-fix.zip (the version is already bumped to 7.68 inside the zip):
+# Optional cleanup after unzipping mascot-fix.zip (the version is already bumped to 7.70 inside the zip):
 # removes mascot pictures from earlier versions that are no longer used, so the app stays small.
 [ -f app/build.gradle.kts ] || { echo "Run this from the project root."; exit 1; }
 cd app/src/main/assets
@@ -14,4 +14,4 @@ for f in eyeL_base eyeL_lash eyeR_base eyeR_lash iris eyeL_happy eyeL_sleep eyeR
 rm -f tiles/tile_row_214*.png tiles/tile_row_330*.png
 cd ../../../..
 grep -n "versionCode\|versionName" app/build.gradle.kts | head -2
-echo "Now:  git add -A && git commit -m 'v7.68 talking mascot' && git push"
+echo "Now:  git add -A && git commit -m 'v7.70 speech card pngs' && git push"

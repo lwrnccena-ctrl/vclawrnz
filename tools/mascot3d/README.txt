@@ -7,3 +7,4 @@ Elisabeth is rendered straight from her FBX (skeleton, skin weights, face shapes
 Paths inside point at the folder with the unpacked FBX (mesh.fbx and the textures); edit FB in r3d.py.
 The mouth is removed by painting the lips' triangles in plain skin colour (r3d.py, Scene.__init__).
 crop30.py trims every clip's pictures to the part of the frame the clip uses (crops30.json) and saves the single 30 fps set.
+make_bubbles.py draws the speech card pictures (bubble_card.png and one bubble_text_<clip>.png per phrase).
