@@ -55,7 +55,7 @@ private val SideBg = Color(0xFF14070C)
 private val EdgeGold = Color(0xFF5A400C)
 private val RowBg = Color(0xFF260C18)
 
-private val Categories = listOf("SOUND", "GAMEPLAY", "RULES", "DISPLAY", "ACCOUNT", "ONLINE")
+private val Categories = if (BuildConfig.IS_TV) listOf("SOUND", "GAMEPLAY", "RULES", "DISPLAY") else listOf("SOUND", "GAMEPLAY", "RULES", "DISPLAY", "ACCOUNT")
 private const val ROW_H = 130f
 private const val ROW_STEP = 150f
 private const val VIEW_Y = 160f
@@ -91,7 +91,7 @@ internal fun SettingsScreen(open: Boolean, onProfile: () -> Unit = {}, onClose: 
         else if (bottom > scroll.value + view) scroll.animateScrollTo((bottom - view + 20f * d).toInt())
     }
     val tv = BuildConfig.IS_TV
-    val count = when (cat) { 0 -> 2; 1 -> 2; 2 -> 4; 3 -> 1; 4 -> if (tv) 1 else 2; else -> 3 }
+    val count = when (cat) { 0 -> 2; 1 -> 2; 2 -> 4; 3 -> 2; else -> 1 }
     val contentH = count * ROW_STEP + 10f
     Box(
         Modifier.fillMaxSize().graphicsLayer { alpha = fade }.background(PanelBg)
@@ -180,37 +180,24 @@ internal fun SettingsScreen(open: Boolean, onProfile: () -> Unit = {}, onClose: 
                                 !GameSettings.lowGraphics, at(0f, 0f, 1400f, ROW_H), 0f, { focusY = it },
                                 pillText = if (GameSettings.lowGraphics) "LOW" else "HIGH",
                             ) { GameSettings.updateGraphics(if (GameSettings.lowGraphics) GraphicsLevel.HIGH else GraphicsLevel.LOW) }
-                        }
-                        4 -> {
+                            val shown = mascotSet(GameSettings.mascot)
                             SettingRow(
-                                "Profile", "Your picture, name, rank and stats", true, at(0f, 0f, 1400f, ROW_H), 0f, { focusY = it },
-                                pillText = "OPEN",
-                            ) { onProfile() }
-                            // The TV build has no Google account row (no cloud save there)
-                            if (!tv) SettingRow(
+                                "Mascot", "Who stands on the menu pages: Elisabeth or Rose. Press to switch",
+                                true, at(0f, ROW_STEP, 1400f, ROW_H), ROW_STEP, { focusY = it }, pillText = shown.label,
+                            ) { GameSettings.updateMascot(MASCOT_SETS[(MASCOT_SETS.indexOf(shown) + 1) % MASCOT_SETS.size].id) }
+                        }
+                        else -> {
+                            // The Profile row is gone from here. The TV build has no category at all (no cloud save there).
+                            SettingRow(
                                 "Google account",
                                 CloudSave.message ?: when {
                                     !CloudSave.available -> "Not set up yet: add google-services.json from Firebase (see the README)"
                                     CloudSave.signedIn -> "Saving to ${CloudSave.account ?: "your Google account"}: loads when you sign in"
                                     else -> "Sign in to save your progress and load it on any device"
                                 },
-                                CloudSave.signedIn, at(0f, ROW_STEP, 1400f, ROW_H), ROW_STEP, { focusY = it },
+                                CloudSave.signedIn, at(0f, 0f, 1400f, ROW_H), 0f, { focusY = it },
                                 pillText = if (CloudSave.signedIn) "LINKED" else "SIGN IN",
                             ) { CloudSave.signIn() }
-                        }
-                        else -> {
-                            SettingRow(
-                                "Quick match", "Play online as a guest. Empty seats are filled with bots after 10 seconds", true,
-                                at(0f, 0f, 1400f, ROW_H), 0f, { focusY = it }, pillText = "PLAY",
-                            ) { onOnline("quick", null) }
-                            SettingRow(
-                                "Private room", "Make a room and share its 4-letter code with friends", true,
-                                at(0f, ROW_STEP, 1400f, ROW_H), ROW_STEP, { focusY = it }, pillText = "CREATE",
-                            ) { onOnline("create", null) }
-                            SettingRow(
-                                "Join a room", "Type the 4-letter code a friend gave you", true,
-                                at(0f, ROW_STEP * 2, 1400f, ROW_H), ROW_STEP * 2, { focusY = it }, pillText = "JOIN",
-                            ) { askRoomCode(ctx) { code -> onOnline("join", code) } }
                         }
                     }
                 }

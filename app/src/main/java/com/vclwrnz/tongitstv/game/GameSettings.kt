@@ -37,6 +37,9 @@ object GameSettings {
     /** Sound effects volume 0..1 (the card sounds, win and lose clips), on top of the master volume. */
     var sfxVolume by mutableStateOf(1f)
         private set
+    /** Which mascot stands on the menu pages: "elisabeth" or "rose" (Settings > Display). */
+    var mascot by mutableStateOf("elisabeth")
+        private set
     /** True on LOW. Read it anywhere in the UI: it updates the screen when the level changes. */
     val lowGraphics: Boolean get() = graphics == GraphicsLevel.LOW
 
@@ -51,6 +54,7 @@ object GameSettings {
         graphics = if (p.getBoolean("set_low_gfx", false)) GraphicsLevel.LOW else GraphicsLevel.HIGH
         masterVolume = p.getFloat("set_volume", 1f).coerceIn(0f, 1f)
         sfxVolume = p.getFloat("set_sfx", 1f).coerceIn(0f, 1f)
+        mascot = p.getString("set_mascot", "elisabeth") ?: "elisabeth"
     }
 
     fun updateInteraction(v: Boolean) { interaction = v; prefs?.edit()?.putBoolean("set_interaction", v)?.apply() }
@@ -60,5 +64,6 @@ object GameSettings {
     fun updateQuadBonus(v: Boolean) { quadBonus = v; prefs?.edit()?.putBoolean("set_quad", v)?.apply() }
     fun updateVolume(v: Float) { masterVolume = v.coerceIn(0f, 1f); prefs?.edit()?.putFloat("set_volume", masterVolume)?.apply() }
     fun updateSfx(v: Float) { sfxVolume = v.coerceIn(0f, 1f); prefs?.edit()?.putFloat("set_sfx", sfxVolume)?.apply() }
+    fun updateMascot(v: String) { mascot = v; prefs?.edit()?.putString("set_mascot", v)?.apply() }
     fun updateGraphics(v: GraphicsLevel) { graphics = v; prefs?.edit()?.putBoolean("set_low_gfx", v == GraphicsLevel.LOW)?.apply() }
 }

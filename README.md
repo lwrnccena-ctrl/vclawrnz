@@ -106,3 +106,8 @@ Every character plays differently (AiStyles in TongitsAi.kt; the style is not sh
 - All six talking clips have a voice line: hello, lets_play, how_is_your_day, welcome_back, good_luck, nice_to_meet_you (`app/src/main/res/raw/voice_<clip>.ogg`, mono OGG, about 12 KB each).
 - The voice starts together with the words of her speech card (first time of `TALK_TIME` in Mascot.kt) and is cut off if she is tapped into another clip or leaves the screen. It follows the master volume and the SFX slider.
 - To add a voice: put `voice_<clip>.ogg` in `res/raw`, add `ids["v_<clip>"]` in `SoundFx.init`, add the clip to `VOICED` in Mascot.kt, and set its times in `TALK_TIME`.
+
+## Mascots
+- Settings > Display > Mascot switches between Elisabeth (`assets/mascot`, 30 fps, 19 clips) and Rose Oriana (`assets/mascot_rose`, 20 fps, 8 clips: idle_a, idle_b, wave, happy, shy, think, hello, good_luck). The choice is saved (`set_mascot`).
+- Each mascot is a `MascotSet` in Mascot.kt (folder, fps, frame counts, crops, reactions, speech times, voice clips). A clip a mascot does not have is replaced by its `fallback` clip, and sleepy / petted are skipped when the mascot has none.
+- Rose's pictures use a wider camera (7 px per cm instead of 8) because of her hair; the render settings are in her tool notes, the frame is still 840 x 600.
