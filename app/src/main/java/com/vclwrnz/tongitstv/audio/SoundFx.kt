@@ -71,6 +71,7 @@ object SoundFx {
         ids["v_lets_play"] = p.load(app, R.raw.voice_lets_play, 1)
         ids["v_how_is_your_day"] = p.load(app, R.raw.voice_how_is_your_day, 1)
         ids["v_good_luck"] = p.load(app, R.raw.voice_good_luck, 1)
+        ids["v_welcome_back"] = p.load(app, R.raw.voice_welcome_back, 1)
         ids["v_nice_to_meet_you"] = p.load(app, R.raw.voice_nice_to_meet_you, 1)
         pool = p
     }
@@ -84,7 +85,7 @@ object SoundFx {
 
     @Volatile private var voiceStream = 0
 
-    /** Elisabeth says the line of a talking clip (hello, lets_play, how_is_your_day, good_luck, nice_to_meet_you). Clips without a voice file stay silent. */
+    /** Elisabeth says the line of a talking clip (hello, lets_play, how_is_your_day, welcome_back, good_luck, nice_to_meet_you). Clips without a voice file stay silent. */
     fun mascotVoice(clip: String) {
         if (!enabled) return
         val p = pool ?: return

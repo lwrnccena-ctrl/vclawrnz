@@ -103,6 +103,6 @@ Every character plays differently (AiStyles in TongitsAi.kt; the style is not sh
 - Settings, Graphics: LOW also removes the weave texture from the table (opponents' bar, red lanes, green felt become plain colours and gradients), on top of lighter shadows and a still menu. HIGH is unchanged. (LOW also removes the texture.)
 
 ## Elisabeth's voice
-- Five of her talking clips have a voice line: hello, lets_play, how_is_your_day, good_luck, nice_to_meet_you (`app/src/main/res/raw/voice_<clip>.ogg`, mono OGG, about 12 KB each). `welcome_back` has no voice file yet, so she only moves her mouth.
+- All six talking clips have a voice line: hello, lets_play, how_is_your_day, welcome_back, good_luck, nice_to_meet_you (`app/src/main/res/raw/voice_<clip>.ogg`, mono OGG, about 12 KB each).
 - The voice starts together with the words of her speech card (first time of `TALK_TIME` in Mascot.kt) and is cut off if she is tapped into another clip or leaves the screen. It follows the master volume and the SFX slider.
 - To add a voice: put `voice_<clip>.ogg` in `res/raw`, add `ids["v_<clip>"]` in `SoundFx.init`, add the clip to `VOICED` in Mascot.kt, and set its times in `TALK_TIME`.

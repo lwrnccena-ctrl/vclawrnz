@@ -152,7 +152,7 @@ private val TALK_TIME = mapOf(
     "welcome_back" to floatArrayOf(0.35f, 1.3f, 2.3f), "good_luck" to floatArrayOf(0.35f, 1.5f, 2.05f), "nice_to_meet_you" to floatArrayOf(0.35f, 1.55f, 2.6f),
 )
 // The clips that have a voice file (res/raw/voice_<clip>.ogg). Her voice starts at the first time of TALK_TIME, together with the words of the card.
-private val VOICED = setOf("hello", "lets_play", "how_is_your_day", "good_luck", "nice_to_meet_you")
+private val VOICED = setOf("hello", "lets_play", "how_is_your_day", "welcome_back", "good_luck", "nice_to_meet_you")
 private var greeted = false      // she says hello the first time she appears, welcome back after that
 private val FX_NAMES = listOf(
     "fx_heart", "fx_note", "fx_exclaim", "fx_drop", "fx_z", "fx_anger", "fx_question", "fx_star",
