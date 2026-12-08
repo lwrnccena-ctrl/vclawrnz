@@ -107,7 +107,10 @@ Every character plays differently (AiStyles in TongitsAi.kt; the style is not sh
 - The voice starts together with the words of her speech card (first time of `TALK_TIME` in Mascot.kt) and is cut off if she is tapped into another clip or leaves the screen. It follows the master volume and the SFX slider.
 - To add a voice: put `voice_<clip>.ogg` in `res/raw`, add `ids["v_<clip>"]` in `SoundFx.init`, add the clip to `VOICED` in Mascot.kt, and set its times in `TALK_TIME`.
 
-## Mascots
-- Settings > Display > Mascot switches between Elisabeth (`assets/mascot`, 30 fps, 19 clips) and Rose Oriana (`assets/mascot_rose`, 20 fps, 8 clips: idle_a, idle_b, wave, happy, shy, think, hello, good_luck). The choice is saved (`set_mascot`).
-- Each mascot is a `MascotSet` in Mascot.kt (folder, fps, frame counts, crops, reactions, speech times, voice clips). A clip a mascot does not have is replaced by its `fallback` clip, and sleepy / petted are skipped when the mascot has none.
-- Rose's pictures use a wider camera (7 px per cm instead of 8) because of her hair; the render settings are in her tool notes, the frame is still 840 x 600.
+## Mascots and downloads
+- Settings > Display > Mascot switches between the mascots that are on the device. Each mascot is a `MascotSet` in Mascot.kt (folder, fps, frame counts, crops, reactions, speech times, voice clips, `pack` id and `starter` clips). The choice is saved (`set_mascot`).
+- Elisabeth (`assets/mascot`, 30 fps, 19 clips): only her starter clips (`idle_a`, `hello`, about 4 MB) are inside the APK. The rest comes with her pack. Rose Oriana (20 fps, 8 clips: idle_a, idle_b, wave, happy, shy, think, hello, good_luck) is only in her pack.
+- Settings > DOWNLOADS (`Packs.kt`) fetches `manifest.json` from the latest release of github.com/lwrnccena-ctrl/vclawrnz-assets, downloads the zip (it resumes), checks its sha256, unpacks only pictures into `filesDir/packs/<dir>` and writes `packs/<id>.ok`. The loaders in Mascot.kt read `filesDir/packs` first and `assets` second.
+- A clip a mascot does not have on the device is replaced by its `fallback` clip (or hello), and sleepy / petted are skipped.
+- To publish new or changed art: zip the folder (`zip -0 -r mascot_x.zip mascot_x`), update `manifest.json` (bytes and sha256) and upload both with `gh release upload packs-1 ... --clobber -R lwrnccena-ctrl/vclawrnz-assets`. Add the pack to `Packs.LIST` and a `MascotSet`.
+- Rose's pictures use a wider camera (7 px per cm instead of 8) because of her hair; the frame is still 840 x 600.

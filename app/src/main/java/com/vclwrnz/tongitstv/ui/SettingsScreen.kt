@@ -55,7 +55,7 @@ private val SideBg = Color(0xFF14070C)
 private val EdgeGold = Color(0xFF5A400C)
 private val RowBg = Color(0xFF260C18)
 
-private val Categories = if (BuildConfig.IS_TV) listOf("SOUND", "GAMEPLAY", "RULES", "DISPLAY") else listOf("SOUND", "GAMEPLAY", "RULES", "DISPLAY", "ACCOUNT")
+private val Categories = if (BuildConfig.IS_TV) listOf("SOUND", "GAMEPLAY", "RULES", "DISPLAY", "DOWNLOADS") else listOf("SOUND", "GAMEPLAY", "RULES", "DISPLAY", "DOWNLOADS", "ACCOUNT")
 private const val ROW_H = 130f
 private const val ROW_STEP = 150f
 private const val VIEW_Y = 160f
@@ -91,7 +91,7 @@ internal fun SettingsScreen(open: Boolean, onProfile: () -> Unit = {}, onClose: 
         else if (bottom > scroll.value + view) scroll.animateScrollTo((bottom - view + 20f * d).toInt())
     }
     val tv = BuildConfig.IS_TV
-    val count = when (cat) { 0 -> 2; 1 -> 2; 2 -> 4; 3 -> 2; else -> 1 }
+    val count = when (cat) { 0 -> 2; 1 -> 2; 2 -> 4; 3 -> 2; 4 -> Packs.LIST.size; else -> 1 }
     val contentH = count * ROW_STEP + 10f
     Box(
         Modifier.fillMaxSize().graphicsLayer { alpha = fade }.background(PanelBg)
@@ -180,11 +180,32 @@ internal fun SettingsScreen(open: Boolean, onProfile: () -> Unit = {}, onClose: 
                                 !GameSettings.lowGraphics, at(0f, 0f, 1400f, ROW_H), 0f, { focusY = it },
                                 pillText = if (GameSettings.lowGraphics) "LOW" else "HIGH",
                             ) { GameSettings.updateGraphics(if (GameSettings.lowGraphics) GraphicsLevel.HIGH else GraphicsLevel.LOW) }
+                            Packs.init(ctx)
                             val shown = mascotSet(GameSettings.mascot)
+                            val ready = MASCOT_SETS.filter { mascotAvailable(it) }
                             SettingRow(
-                                "Mascot", "Who stands on the menu pages: Elisabeth or Rose. Press to switch",
-                                true, at(0f, ROW_STEP, 1400f, ROW_H), ROW_STEP, { focusY = it }, pillText = shown.label,
-                            ) { GameSettings.updateMascot(MASCOT_SETS[(MASCOT_SETS.indexOf(shown) + 1) % MASCOT_SETS.size].id) }
+                                "Mascot",
+                                if (ready.size > 1) "Who stands on the menu pages. Press to switch" else "Only Elisabeth is here. Download Rose in DOWNLOADS to switch",
+                                ready.size > 1, at(0f, ROW_STEP, 1400f, ROW_H), ROW_STEP, { focusY = it }, pillText = shown.label,
+                            ) { if (ready.size > 1) GameSettings.updateMascot(ready[(ready.indexOf(shown) + 1) % ready.size].id) }
+                        }
+                        4 -> {
+                            Packs.init(ctx)
+                            Packs.LIST.forEachIndexed { i, p ->
+                                val prog = Packs.progress[p.id]
+                                val done = Packs.installed(p.id)
+                                SettingRow(
+                                    p.title,
+                                    when {
+                                        prog != null -> "Downloading, ${(prog * 100).toInt()}%. Press to cancel"
+                                        Packs.message[p.id] != null && !done -> Packs.message[p.id]!!
+                                        done -> "On this device. Press to delete it and free about ${p.approxMb} MB"
+                                        else -> "About ${p.approxMb} MB, needs internet. ${p.note}"
+                                    },
+                                    done, at(0f, i * ROW_STEP, 1400f, ROW_H), i * ROW_STEP, { focusY = it },
+                                    pillText = when { prog != null -> "${(prog * 100).toInt()}%"; done -> "DELETE"; else -> "DOWNLOAD" },
+                                ) { if (prog != null) Packs.cancel(p.id) else if (done) Packs.delete(ctx, p.id) else Packs.start(ctx, p.id) }
+                            }
                         }
                         else -> {
                             // The Profile row is gone from here. The TV build has no category at all (no cloud save there).
